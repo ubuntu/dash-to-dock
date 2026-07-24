@@ -17,13 +17,23 @@ export default class DashToDockExtension extends Extension.Extension {
     _conditionallyEnableDock() {
         const toEnable = !Main.extensionManager._extensionOrder.includes(
             'dash-to-dock@micxgx.gmail.com');
-        if (toEnable && !dockManager)
+        if (toEnable && !dockManager) {
+            // TODO: Remove this when upstream will disable extensions on shutdown
+            // See: https://gitlab.gnome.org/GNOME/gnome-shell/-/merge_requests/4214
+            this._shutdownID = global.connect('shutdown', () => this.disable());
+
             dockManager = new DockManager(this);
-        else if (!toEnable && dockManager)
+        } else if (!toEnable) {
             dockManager?.destroy();
+        }
     }
 
     disable() {
+        if (this._shutdownID) {
+            global.disconnect(this._shutdownID);
+            delete this._shutdownID;
+        }
+
         try {
             dockManager?.destroy();
             dockManager = null;
