@@ -246,7 +246,7 @@ export const DockDash = GObject.registerClass({
         this.add_child(this._background);
         this.add_child(this._dashContainer);
 
-        this._workId = Main.initializeDeferredWork(this._box, this._redisplay.bind(this));
+        this._workId = Main.initializeDeferredWork(this._box, () => this._redisplay());
 
         this._shellSettings = new Gio.Settings({
             schema_id: 'org.gnome.shell',
@@ -752,7 +752,15 @@ export const DockDash = GObject.registerClass({
         }
     }
 
+    vfunc_map() {
+        super.vfunc_map();
+        this._queueRedisplay();
+    }
+
     _redisplay() {
+        if (!this.mapped)
+            return;
+
         const favorites = AppFavorites.getAppFavorites().getFavoriteMap();
 
         let running = this._appSystem.get_running();
