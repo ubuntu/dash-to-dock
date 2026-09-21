@@ -442,9 +442,6 @@ const DockedDash = GObject.registerClass({
                 Main.layoutManager.removeChrome(this);
             Main.layoutManager.addChrome(this);
         }
-
-        // Set the initial position.
-        this._resetPosition();
     }
 
     _initialize() {
@@ -1196,6 +1193,8 @@ const DockedDash = GObject.registerClass({
                 this._updateBarrier();
             },
         ]);
+
+        this._resetPosition();
     }
 
     vfunc_unmap() {
