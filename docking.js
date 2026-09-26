@@ -393,11 +393,14 @@ const DockedDash = GObject.registerClass({
         // Delay operations that require the shell to be fully loaded and with
         // user theme applied.
         if (Main.layoutManager._startingUp) {
+            this._prepareStartupAnimation();
+
             this._signalsHandler.addWithLabel(Labels.STARTUP_ANIMATION,
                 Main.layoutManager, 'startup-complete', () => {
                     this._signalsHandler.removeWithLabel(Labels.STARTUP_ANIMATION);
                     this._trackDock();
                     this._initialize();
+                    this._runStartupAnimation();
                 });
         } else {
             this._trackDock();
@@ -509,6 +512,42 @@ const DockedDash = GObject.registerClass({
             GLib.source_remove(this._optionalScrollWorkspaceSwitchDeadTimeId);
             delete this._optionalScrollWorkspaceSwitchDeadTimeId;
         }
+    }
+
+    _prepareStartupAnimation() {
+        this.opacity = 255;
+        this.dash.set({
+            opacity: 0,
+            translation_x: 0,
+            translation_y: 0,
+        });
+    }
+
+    _runStartupAnimation() {
+        const {dash} = this;
+
+        switch (this.position) {
+        case St.Side.LEFT:
+            dash.translation_x = -dash.width;
+            break;
+        case St.Side.RIGHT:
+            dash.translation_x = dash.width;
+            break;
+        case St.Side.BOTTOM:
+            dash.translation_y = dash.height;
+            break;
+        case St.Side.TOP:
+            dash.translation_y = -dash.height;
+            break;
+        }
+
+        dash.ease({
+            opacity: 255,
+            translation_x: 0,
+            translation_y: 0,
+            duration: STARTUP_ANIMATION_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
     }
 
     _updateAutoHideBarriers() {
@@ -2208,6 +2247,25 @@ export class DockManager {
         });
     }
 
+    _updateUnredirect() {
+        const inhibit = this._allDocks.some(d => d.inhibitsUnredirection);
+        if (inhibit === this._unredirectInhibited)
+            return;
+
+        // Unredirection is refcounted by the compositor, so hold a single
+        // reference for all the docks: this way it can't be left unbalanced
+        // when docks are destroyed and re-created.
+        if (inhibit) {
+            Meta.disable_unredirect_for_display?.(global.display);
+            global.compositor.disable_unredirect?.();
+        } else {
+            Meta.enable_unredirect_for_display?.(global.display);
+            global.compositor.enable_unredirect?.();
+        }
+
+        this._unredirectInhibited = inhibit;
+    }
+
     _prepareMainDash() {
         // Ensure Main.overview.dash is set to our dash in dummy mode
         // while just use the default getter otherwise.
@@ -2503,8 +2561,6 @@ export class DockManager {
             });
 
         if (Main.layoutManager._startingUp) {
-            this._prepareStartupAnimation();
-
             // Convince LayoutManager to use the legacy startup animation:
             // Reset overview controls state to HIDDEN, as skipping the startup
             // overview leaves it stuck at WINDOW_PICKER
@@ -2540,7 +2596,6 @@ export class DockManager {
                     this._signalsHandler.removeWithLabel(Labels.STARTUP_ANIMATION);
                     replaceMainDash();
                     dummyDash.destroy();
-                    this._runStartupAnimation();
                     if (this._settings.disableOverviewOnStartup) {
                         this._propertyInjections.removeWithLabel(Labels.STARTUP_ANIMATION);
                         Main.overview._overview.controls._stateAdjustment.value =
