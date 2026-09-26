@@ -697,6 +697,15 @@ const DockedDash = GObject.registerClass({
         }
     }
 
+    _updateUnredirect() {
+        if (!DockManager.settings.dockFixed &&
+            this._dockState !== State.HIDDEN &&
+            this._monitor.inFullscreen)
+            this._disableUnredirect();
+        else
+            this._restoreUnredirect();
+    }
+
     /**
      * This is call when visibility settings change
      */
@@ -719,7 +728,7 @@ const DockedDash = GObject.registerClass({
             this._intellihide.enable();
         } else {
             this._intellihide.disable();
-            this._restoreUnredirect();
+            this._updateUnredirect();
         }
 
         this._updateDashVisibility();
@@ -850,9 +859,8 @@ const DockedDash = GObject.registerClass({
     }
 
     _animateIn(time, delay) {
-        if (this._intellihideIsEnabled)
-            this._disableUnredirect();
         this._dockState = State.SHOWING;
+        this._updateUnredirect();
         this.dash.iconAnimator.start();
         this._delayedHide = false;
 
@@ -889,8 +897,7 @@ const DockedDash = GObject.registerClass({
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 this._dockState = State.HIDDEN;
-                if (this._intellihideIsEnabled)
-                    this._restoreUnredirect();
+                this._restoreUnredirect();
                 // Remove queued barrier removal timeout if any
                 if (this._removeBarrierTimeoutId > 0)
                     GLib.source_remove(this._removeBarrierTimeoutId);
