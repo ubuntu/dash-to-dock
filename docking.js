@@ -744,20 +744,42 @@ const DockedDash = GObject.registerClass({
 
     get inhibitsUnredirection() {
         // Composition is needed while the dock is animating or is shown on top
-        // of a fullscreen window of its monitor.
+        // of a fullscreen window or a window covering its monitor.
         // Otherwise the compositor-wide inhibition would prevent fullscreen
         // windows in other monitors to run in direct rendering mode.
-        if (!this.visible)
+        if (!this.visible || !this._monitor)
             return false;
 
         switch (this.dockState) {
         case State.SHOWING:
         case State.HIDING:
         case State.SHOWN:
-            return !!this._monitor?.inFullscreen;
+            return this._monitor.inFullscreen ||
+                this._hasWindowCoveringMonitor();
         default:
             return false;
         }
+    }
+
+    _hasWindowCoveringMonitor() {
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(this._monitor.index);
+        if (workArea.width !== this._monitor.width ||
+            workArea.height !== this._monitor.height)
+            return false;
+
+        const activeWorkspace = global.workspace_manager.get_active_workspace();
+        const topWindow = global.get_window_actors().findLast(actor => {
+            const metaWindow = actor.get_meta_window();
+            if (!metaWindow?.located_on_workspace(activeWorkspace) ||
+                !metaWindow.showing_on_its_workspace() ||
+                metaWindow.get_window_type() === Meta.WindowType.DESKTOP)
+                return false;
+
+            const rect = metaWindow.get_buffer_rect();
+            return rect.width > 0 && rect.height > 0 && workArea.overlap(rect);
+        })?.get_meta_window();
+
+        return !!topWindow && workArea.equal(topWindow.get_buffer_rect());
     }
 
     /**
@@ -1893,8 +1915,15 @@ export class DockManager {
         /* Array of all the docks created */
         this._allDocks = [];
         this._unredirectInhibited = false;
-        this._signalsHandler.add(global.display, 'in-fullscreen-changed',
-            () => this._updateUnredirect());
+        this._signalsHandler.add([
+            global.display,
+            'in-fullscreen-changed',
+            () => this._updateUnredirect(),
+        ], [
+            global.display,
+            'workareas-changed',
+            () => this._updateUnredirect(),
+        ]);
         this._createDocks();
 
         this._overrideAppMenus();
@@ -2282,8 +2311,12 @@ export class DockManager {
             () => this._updateUnredirect(),
         ]);
 
+        const intellihideId = dock._intellihide.connect('status-changed',
+            () => this._updateUnredirect());
+
         const id = dock.connect('destroy', () => {
             dock.disconnect(id);
+            dock._intellihide.disconnect(intellihideId);
             const index = this._allDocks.indexOf(dock);
             if (index !== -1)
                 this._allDocks.splice(index, 1);
