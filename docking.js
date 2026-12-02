@@ -939,7 +939,7 @@ const DockedDash = GObject.registerClass({
     }
 
     _animateOut(time, delay) {
-        if (this.dockState === State.HIDDEN)
+        if (this.dockState === State.HIDDEN && this._slider.slideX === 0)
             return;
 
         this.dockState = State.HIDING;
