@@ -944,9 +944,10 @@ const DockedDash = GObject.registerClass({
 
         this.dockState = State.HIDING;
 
+        const animate = this.opacity > 0;
         this._slider.ease_property('slide-x', 0, {
-            duration: time * 1000,
-            delay: delay * 1000,
+            duration: animate ? time * 1000 : 0,
+            delay: animate ? delay * 1000 : 0,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 this.dockState = State.HIDDEN;
