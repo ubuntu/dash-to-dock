@@ -1639,6 +1639,17 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
         this._signalsHandler.destroy();
     }
 
+    _getActivationDock() {
+        const dockManager = DockManager.getDefault();
+
+        if (Main.layoutManager.monitors.length <= 1)
+            return dockManager.mainDock;
+
+        const monitorIndex =
+            Main.layoutManager.findMonitorForPoint(...global.get_pointer());
+        return dockManager.getDockByMonitor(monitorIndex) ?? dockManager.mainDock;
+    }
+
     _enableHotKeys() {
         if (this._hotKeysEnabled)
             return;
@@ -1651,15 +1662,7 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
                     Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
                     Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
                     () => {
-                        const dockManager = DockManager.getDefault();
-                        let dock = dockManager.mainDock;
-
-                        if (Main.layoutManager.monitors.length > 1) {
-                            const monitorIndex =
-                                Main.layoutManager.findMonitorForPoint(...global.get_pointer());
-                            dock = dockManager.getDockByMonitor(monitorIndex) ??
-                                dockManager.mainDock;
-                        }
+                        const dock = this._getActivationDock();
 
                         dock.activateApp(appNum);
                         this._showOverlay({docks: [dock]});
