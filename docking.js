@@ -24,6 +24,7 @@ import {
 
 import {
     AnimationUtils,
+    Config,
 } from './dependencies/shell/misc.js';
 
 import {
@@ -170,7 +171,8 @@ const DashSlideContainer = GObject.registerClass({
         } else if (this.side === St.Side.TOP) {
             const monitor = Main.layoutManager.monitors[this.monitorIndex];
             let yOffset = 0;
-            if (Main.panel.x === monitor.x && Main.panel.y === monitor.y &&
+            if (Main.layoutManager.panelBox.x === monitor.x &&
+                Main.layoutManager.panelBox.y === monitor.y &&
                 DockManager.settings.dockFixed)
                 yOffset = Main.panel.height;
             childBox.x1 = 0;
@@ -213,7 +215,8 @@ const DashSlideContainer = GObject.registerClass({
 
             if (this.side === St.Side.TOP && DockManager.settings.dockFixed) {
                 const monitor = Main.layoutManager.monitors[this.monitorIndex];
-                if (Main.panel.x === monitor.x && Main.panel.y === monitor.y) {
+                if (Main.layoutManager.panelBox.x === monitor.x &&
+                    Main.layoutManager.panelBox.y === monitor.y) {
                     minHeight += Main.panel.height;
                     natHeight += Main.panel.height;
                 }
@@ -328,7 +331,7 @@ const DockedDash = GObject.registerClass({
             // Monitor windows overlapping
             this._intellihide,
             'status-changed',
-            this._updateDashVisibility.bind(this),
+            () => this.updateDashVisibility(),
         ], [
             this.dash,
             'menu-opened',
@@ -345,7 +348,7 @@ const DockedDash = GObject.registerClass({
         ], [
             this.dash,
             'notify::requires-visibility',
-            () => this._updateDashVisibility(),
+            () => this.updateDashVisibility(),
         ]);
 
         if (!Main.overview.isDummy) {
@@ -676,8 +679,8 @@ const DockedDash = GObject.registerClass({
                 this._untrackDock();
                 this._trackDock();
 
-                this._updateAutoHideBarriers();
                 this._updateVisibilityMode();
+                this._updateAutoHideBarriers();
             },
         ], [
             settings,
@@ -744,20 +747,42 @@ const DockedDash = GObject.registerClass({
 
     get inhibitsUnredirection() {
         // Composition is needed while the dock is animating or is shown on top
-        // of a fullscreen window of its monitor.
+        // of a fullscreen window or a window covering its monitor.
         // Otherwise the compositor-wide inhibition would prevent fullscreen
         // windows in other monitors to run in direct rendering mode.
-        if (!this.visible)
+        if (!this.visible || !this._monitor)
             return false;
 
         switch (this.dockState) {
         case State.SHOWING:
         case State.HIDING:
         case State.SHOWN:
-            return !!this._monitor?.inFullscreen;
+            return this._monitor.inFullscreen ||
+                this._hasWindowCoveringMonitor();
         default:
             return false;
         }
+    }
+
+    _hasWindowCoveringMonitor() {
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(this._monitor.index);
+        if (workArea.width !== this._monitor.width ||
+            workArea.height !== this._monitor.height)
+            return false;
+
+        const activeWorkspace = global.workspace_manager.get_active_workspace();
+        const topWindow = global.get_window_actors().findLast(actor => {
+            const metaWindow = actor.get_meta_window();
+            if (!metaWindow?.located_on_workspace(activeWorkspace) ||
+                !metaWindow.showing_on_its_workspace() ||
+                metaWindow.get_window_type() === Meta.WindowType.DESKTOP)
+                return false;
+
+            const rect = metaWindow.get_buffer_rect();
+            return rect.width > 0 && rect.height > 0 && workArea.overlap(rect);
+        })?.get_meta_window();
+
+        return !!topWindow && workArea.equal(topWindow.get_buffer_rect());
     }
 
     /**
@@ -773,7 +798,7 @@ const DockedDash = GObject.registerClass({
             this.intellihideEnabled = settings.intellihide;
         }
 
-        this._updateDashVisibility();
+        this.updateDashVisibility();
     }
 
     /**
@@ -784,7 +809,7 @@ const DockedDash = GObject.registerClass({
      * autohide
      * overview visibility
      */
-    _updateDashVisibility() {
+    updateDashVisibility() {
         if (DockManager.settings.manualhide) {
             this._ignoreHover = true;
             this._removeAnimations();
@@ -793,6 +818,9 @@ const DockedDash = GObject.registerClass({
         }
 
         if (Main.overview.visibleTarget)
+            return;
+
+        if (this._menuOpened)
             return;
 
         const {settings} = DockManager;
@@ -834,22 +862,24 @@ const DockedDash = GObject.registerClass({
 
     _onOverviewHiding() {
         this._intellihide.enable();
-        this._updateDashVisibility();
+        this.updateDashVisibility();
     }
 
     _onOverviewHidden() {
         this.remove_style_class_name('overview');
-        this._updateDashVisibility();
+        this.updateDashVisibility();
     }
 
     _onMenuOpened() {
         this._ignoreHover = true;
+        this._menuOpened = true;
+        this.updateDashVisibility();
     }
 
     _onMenuClosed() {
-        this._ignoreHover = false;
+        delete this._menuOpened;
         this._box.sync_hover();
-        this._updateDashVisibility();
+        this.updateDashVisibility();
     }
 
     _hoverChanged() {
@@ -858,14 +888,17 @@ const DockedDash = GObject.registerClass({
             // by intellihide.
             if (this.autohideEnabled) {
                 if (this._box.hover || Main.overview.visible)
-                    this._show();
+                    this.showDock();
                 else
-                    this._hide();
+                    this.hideDock();
             }
         }
     }
 
-    _show() {
+    showDock() {
+        if (DockManager.settings.manualhide)
+            return;
+
         this._delayedHide = false;
         if ((this.dockState === State.HIDDEN) || (this.dockState === State.HIDING)) {
             if (this.dockState === State.HIDING)
@@ -878,7 +911,7 @@ const DockedDash = GObject.registerClass({
         }
     }
 
-    _hide() {
+    hideDock() {
         // If no hiding animation is running or queued
         if ((this.dockState === State.SHOWN) || (this.dockState === State.SHOWING)) {
             const {settings} = DockManager;
@@ -924,21 +957,22 @@ const DockedDash = GObject.registerClass({
                     this._removeBarrierTimeoutId = GLib.timeout_add(
                         GLib.PRIORITY_DEFAULT, 100, this._removeBarrier.bind(this));
                 } else {
-                    this._hide();
+                    this.hideDock();
                 }
             },
         });
     }
 
     _animateOut(time, delay) {
-        if (this.dockState === State.HIDDEN)
+        if (this.dockState === State.HIDDEN && this._slider.slideX === 0)
             return;
 
         this.dockState = State.HIDING;
 
+        const animate = this.opacity > 0;
         this._slider.ease_property('slide-x', 0, {
-            duration: time * 1000,
-            delay: delay * 1000,
+            duration: animate ? time * 1000 : 0,
+            delay: animate ? delay * 1000 : 0,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 this.dockState = State.HIDDEN;
@@ -1160,7 +1194,7 @@ const DockedDash = GObject.registerClass({
             }
         });
 
-        this._show();
+        this.showDock();
     }
 
     /**
@@ -1405,7 +1439,7 @@ const DockedDash = GObject.registerClass({
         }
 
         this._box.sync_hover();
-        this._updateDashVisibility();
+        this.updateDashVisibility();
     }
 
     /**
@@ -1420,9 +1454,16 @@ const DockedDash = GObject.registerClass({
 
     // Optional features to be enabled only for the main Dock
     _enableExtraFeatures() {
+        // TODO: Drop this when GNOME 45 is no longer supported.
+        const iconName = Config.PACKAGE_VERSION.split('.')[0] < 46
+            ? 'user-bookmarks-symbolic'
+            : 'shell-focus-dash-symbolic';
+
         // Restore dash accessibility
         Main.ctrlAltTabManager.addGroup(
-            this.dash, _('Dash'), 'user-bookmarks-symbolic',
+            // TRANSLATORS: this is the name of the dock area on
+            // the ctrl+alt+tab a11y switch.
+            this.dash, __('Dock'), iconName,
             {focusCallback: timestamp => this._onAccessibilityFocus(timestamp)});
     }
 
@@ -1564,9 +1605,10 @@ const DockedDash = GObject.registerClass({
 /*
  * Handle keyboard shortcuts
  */
-const NUM_HOTKEYS = 10;
-
 const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
+    static NUM_HOTKEYS = 10;
+    static KEYS = ['app-hotkey', 'app-shift-hotkey', 'app-ctrl-hotkey'];
+
     constructor() {
         this._signalsHandler = new Utils.GlobalSignalsHandler();
 
@@ -1579,9 +1621,9 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
             'changed::hot-keys',
             () => {
                 if (DockManager.settings.hotKeys)
-                    this._enableHotKeys.bind(this)();
+                    this._enableHotKeys();
                 else
-                    this._disableHotKeys.bind(this)();
+                    this._disableHotKeys();
             },
         ]);
 
@@ -1589,12 +1631,7 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
     }
 
     destroy() {
-        DockManager.allDocks.forEach(dock => {
-            if (dock._numberOverlayTimeoutId) {
-                GLib.source_remove(dock._numberOverlayTimeoutId);
-                delete dock._numberOverlayTimeoutId;
-            }
-        });
+        this._hideOverlay();
 
         // Remove keybindings
         this._disableHotKeys();
@@ -1602,28 +1639,30 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
         this._signalsHandler.destroy();
     }
 
+    _getActivationDock() {
+        const dockManager = DockManager.getDefault();
+
+        if (Main.layoutManager.monitors.length <= 1)
+            return dockManager.mainDock;
+
+        const monitorIndex =
+            Main.layoutManager.findMonitorForPoint(...global.get_pointer());
+        return dockManager.getDockByMonitor(monitorIndex) ?? dockManager.mainDock;
+    }
+
     _enableHotKeys() {
         if (this._hotKeysEnabled)
             return;
 
         // Setup keyboard bindings for dash elements
-        const keys = ['app-hotkey-', 'app-shift-hotkey-', 'app-ctrl-hotkey-'];
-        keys.forEach(function (key) {
-            for (let i = 0; i < NUM_HOTKEYS; i++) {
+        KeyboardShortcuts.KEYS.forEach(key => {
+            for (let i = 0; i < KeyboardShortcuts.NUM_HOTKEYS; i++) {
                 const appNum = i;
-                Main.wm.addKeybinding(key + (i + 1), DockManager.settings,
+                Main.wm.addKeybinding(`${key}-${i + 1}`, DockManager.settings,
                     Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
                     Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
                     () => {
-                        const dockManager = DockManager.getDefault();
-                        let dock = dockManager.mainDock;
-
-                        if (Main.layoutManager.monitors.length > 1) {
-                            const monitorIndex =
-                                Main.layoutManager.findMonitorForPoint(...global.get_pointer());
-                            dock = dockManager.getDockByMonitor(monitorIndex) ??
-                                dockManager.mainDock;
-                        }
+                        const dock = this._getActivationDock();
 
                         dock.activateApp(appNum);
                         this._showOverlay({docks: [dock]});
@@ -1638,10 +1677,9 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
         if (!this._hotKeysEnabled)
             return;
 
-        const keys = ['app-hotkey-', 'app-shift-hotkey-', 'app-ctrl-hotkey-'];
-        keys.forEach(key => {
-            for (let i = 0; i < NUM_HOTKEYS; i++)
-                Main.wm.removeKeybinding(key + (i + 1));
+        KeyboardShortcuts.KEYS.forEach(key => {
+            for (let i = 0; i < KeyboardShortcuts.NUM_HOTKEYS; i++)
+                Main.wm.removeKeybinding(`${key}-${i + 1}`);
         }, this);
 
         this._hotKeysEnabled = false;
@@ -1698,33 +1736,47 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
     }
 
     _showOverlay({docks} = {docks: DockManager.allDocks}) {
-        for (const dock of docks) {
+        // Restart the counting if the shortcut is pressed again
+        if (this._numberOverlayTimeoutId)
+            this._hideOverlay();
+
+        docks.forEach(dock => {
+            const {dash} = dock;
+
             if (DockManager.settings.hotkeysOverlay)
-                dock.dash.toggleNumberOverlay(true);
-
-            // Restart the counting if the shortcut is pressed again
-            if (dock._numberOverlayTimeoutId) {
-                GLib.source_remove(dock._numberOverlayTimeoutId);
-                dock._numberOverlayTimeoutId = 0;
-            }
-
-            // Hide the overlay/dock after the timeout
-            const timeout = DockManager.settings.shortcutTimeout * 1000;
-            dock._numberOverlayTimeoutId = GLib.timeout_add(
-                GLib.PRIORITY_DEFAULT, timeout, () => {
-                    dock._numberOverlayTimeoutId = 0;
-                    dock.dash.toggleNumberOverlay(false);
-                    // Hide the dock again if necessary
-                    dock._updateDashVisibility();
-                });
+                dash.toggleNumberOverlay(true);
 
             // Show the dock if it is hidden
-            if (DockManager.settings.hotkeysShowDock) {
-                const showDock = dock.intellihideEnabled || dock.autohideEnabled;
-                if (showDock)
-                    dock._show();
-            }
+            if (DockManager.settings.hotkeysShowDock)
+                dock.showDock();
+        });
+
+        if (DockManager.settings.hotkeysOverlay) {
+            const dock = this._getActivationDock();
+            (docks.includes(dock) ? dock : docks[0])?.dash.announceNumberOverlay();
         }
+
+        const {shortcutTimeout} = DockManager.settings;
+        this._numberOverlayTimeoutId = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, shortcutTimeout * 1000, () => {
+                this._hideOverlay({docks});
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    _hideOverlay({docks} = {docks: DockManager.allDocks}) {
+        if (!this._numberOverlayTimeoutId)
+            return;
+
+        GLib.source_remove(this._numberOverlayTimeoutId);
+        delete this._numberOverlayTimeoutId;
+
+        docks.forEach(dock => {
+            dock.dash.toggleNumberOverlay(false);
+
+            // Hide the dock again if necessary
+            dock.updateDashVisibility();
+        });
     }
 };
 
@@ -1892,8 +1944,15 @@ export class DockManager {
         /* Array of all the docks created */
         this._allDocks = [];
         this._unredirectInhibited = false;
-        this._signalsHandler.add(global.display, 'in-fullscreen-changed',
-            () => this._updateUnredirect());
+        this._signalsHandler.add([
+            global.display,
+            'in-fullscreen-changed',
+            () => this._updateUnredirect(),
+        ], [
+            global.display,
+            'workareas-changed',
+            () => this._updateUnredirect(),
+        ]);
         this._createDocks();
 
         this._overrideAppMenus();
@@ -2281,8 +2340,12 @@ export class DockManager {
             () => this._updateUnredirect(),
         ]);
 
+        const intellihideId = dock._intellihide.connect('status-changed',
+            () => this._updateUnredirect());
+
         const id = dock.connect('destroy', () => {
             dock.disconnect(id);
+            dock._intellihide.disconnect(intellihideId);
             const index = this._allDocks.indexOf(dock);
             if (index !== -1)
                 this._allDocks.splice(index, 1);
@@ -2397,8 +2460,6 @@ export class DockManager {
         this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
             'get_preferred_height', () => [0, 0]);
 
-        // FIXME: https://gitlab.gnome.org/GNOME/gnome-shell/-/merge_requests/2890
-        // const { ControlsManagerLayout } = OverviewControls;
         const ControlsManagerLayout = this.overviewControls.layout_manager.constructor;
 
         const maybeAdjustBoxSize = (state, box, spacing) => {
@@ -2481,9 +2542,6 @@ export class DockManager {
         this._vfuncInjections.addWithLabel(Labels.MAIN_DASH, ControlsManagerLayout.prototype,
             'allocate', function (container) {
                 /* eslint-disable no-invalid-this */
-                const oldPostAllocation = this._runPostAllocation;
-                this._runPostAllocation = () => {};
-
                 const monitor = Main.layoutManager.findMonitorForActor(container);
                 const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
                 const startX = workArea.x - monitor.x;
@@ -2498,15 +2556,21 @@ export class DockManager {
                 maybeAdjustBoxToDock(undefined, workAreaBox, spacing);
                 const oldStartY = workAreaBox.y1;
 
+                const oldPostAllocation = this._runPostAllocation;
                 const propertyInjections = new Utils.PropertyInjectionsHandler();
                 propertyInjections.add(Main.layoutManager.panelBox, 'height', {value: startY});
 
                 if (Main.layoutManager.panelBox.y === Main.layoutManager.primaryMonitor.y)
                     workAreaBox.y1 -= oldStartY;
 
-                this.vfunc_allocate(container, workAreaBox);
+                this._runPostAllocation = () => {};
+                try {
+                    this.vfunc_allocate(container, workAreaBox);
+                } finally {
+                    propertyInjections.destroy();
+                    this._runPostAllocation = oldPostAllocation;
+                }
 
-                propertyInjections.destroy();
                 workAreaBox.y1 = oldStartY;
 
                 const adjustActorHorizontalAllocation = actor => {
@@ -2522,7 +2586,6 @@ export class DockManager {
                 [this._searchEntry, this._workspacesThumbnails, this._searchController].forEach(
                     actor => adjustActorHorizontalAllocation(actor));
 
-                this._runPostAllocation = oldPostAllocation;
                 this._runPostAllocation();
                 /* eslint-enable no-invalid-this */
             });
@@ -2826,7 +2889,6 @@ export class DockManager {
             this._fm1Client.destroy();
             this._fm1Client = null;
         }
-        this._notificationsMonitor.destroy();
         this._appSpread.destroy();
         this._trash?.destroy();
         this._trash = null;
@@ -2836,6 +2898,7 @@ export class DockManager {
         this._iconTheme = null;
         this._remoteModel?.destroy();
         this._appIconsDecorator?.destroy();
+        this._notificationsMonitor.destroy();
         this._settings = null;
         this._appSwitcherSettings = null;
         this._windowTracker = null;
@@ -2908,8 +2971,12 @@ export class IconAnimator {
             const progress = this._timeline.get_progress();
             const wiggleRotation = progress < 1 / 6 ? 15 * Math.sin(progress * 24 * Math.PI) : 0;
             const wigglers = this._animations.wiggle;
-            for (let i = 0, iMax = wigglers.length; i < iMax; i++)
-                wigglers[i].target.rotation_angle_z = wiggleRotation;
+            // Setting an unchanged angle still queues a redraw in Clutter.
+            for (let i = 0, iMax = wigglers.length; i < iMax; i++) {
+                const {target} = wigglers[i];
+                if (target.rotation_angle_z !== wiggleRotation)
+                    target.rotation_angle_z = wiggleRotation;
+            }
         });
     }
 

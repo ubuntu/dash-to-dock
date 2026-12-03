@@ -1,6 +1,7 @@
 // -*- mode: js; js-indent-level: 4; indent-tabs-mode: nil -*-
 
 import {
+    Atk,
     Clutter,
     Gio,
     GLib,
@@ -115,7 +116,7 @@ const baseIconSizes = [16, 22, 24, 32, 48, 64, 96, 128];
  * - show running and/or favorite applications
  * - hide showApps label when the custom menu is shown.
  * - add scrollview
- *   ensure actor is visible on keyfocus inseid the scrollview
+ * - ensure actor is visible on key-focus inside the scrollview
  * - add 128px icon size, might be useful for hidpi display
  * - sync minimization application target position.
  * - keep running apps ordered.
@@ -488,13 +489,11 @@ export const DockDash = GObject.registerClass({
         let adjustment, delta = 0;
 
         if (this._isHorizontal) {
-            adjustment = this._scrollView.get_hadjustment
-                ? this._scrollView.get_hadjustment()
-                : this._scrollView.get_hscroll_bar().get_adjustment();
+            adjustment = this._scrollView.get_hadjustment?.() ??
+                this._scrollView.get_hscroll_bar().get_adjustment();
         } else {
-            adjustment = this._scrollView.get_vadjustment
-                ? this._scrollView.get_vadjustment()
-                : this._scrollView.get_vscroll_bar().get_adjustment();
+            adjustment = this._scrollView.get_vadjustment?.() ??
+                this._scrollView.get_vscroll_bar().get_adjustment();
         }
 
         const increment = adjustment.step_increment;
@@ -1031,6 +1030,21 @@ export const DockDash = GObject.registerClass({
         appIcons.forEach(icon => {
             icon.toggleNumberOverlay(activate);
         });
+    }
+
+    announceNumberOverlay() {
+        // TODO: Drop this when GNOME 45 is no longer supported.
+        if (!Atk.Live)
+            return;
+
+        // Announce the shortcuts, as the numbers drawn on the icons are of no
+        // use to whoever cannot see them.
+        const appIcons = this.getAppIcons();
+        const names = appIcons.map(icon => icon.accessibleName).filter(n => n);
+        if (names.length) {
+            this.get_accessible().emit('notification', names.join('\n'),
+                Atk.Live.POLITE);
+        }
     }
 
     _initializeIconSize(maxSize) {

@@ -149,10 +149,13 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
 
         let adjustment, delta;
 
-        if (this.isHorizontal)
-            adjustment = this.actor.get_hscroll_bar().get_adjustment();
-        else
-            adjustment = this.actor.get_vscroll_bar().get_adjustment();
+        if (this.isHorizontal) {
+            adjustment = this.actor.get_hadjustment?.() ??
+                this.actor.get_hscroll_bar().get_adjustment();
+        } else {
+            adjustment = this.actor.get_vadjustment?.() ??
+                this.actor.get_vscroll_bar().get_adjustment();
+        }
 
         const increment = adjustment.step_increment;
 
@@ -274,10 +277,6 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
 
         for (let i = 0; i < addedItems.length; i++)
             addedItems[i].item.show(animate);
-
-        // Workaround for https://bugzilla.gnome.org/show_bug.cgi?id=692744
-        // Without it, StBoxLayout may use a stale size cache
-        this.box.queue_relayout();
 
         if (newWin.length < 1)
             this._getTopMenu().close(~0);

@@ -12,7 +12,7 @@
 "name": "Ubuntu Dock",
 "description": "A dock for the Gnome Shell, default Ubuntu experience. This extension is a modified version of Dash To Dock with different defaults. Dash To Dock can be installed to replace it and give more (but unsupported) configuration options.",
 "original-author": "micxgx@gmail.com",
-"url": "https://micheleg.github.io/dash-to-dock/",
+"url": "https://ubuntu.github.io/dash-to-dock/",
 "gettext-domain": "dashtodock",
-"version": 109
+"version": 111
 }
