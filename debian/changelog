@@ -1,3 +1,114 @@
+gnome-shell-extension-ubuntu-dock (111ubuntu1) UNRELEASED; urgency=medium
+
+  [ Marco Trevisan (Treviño) ]
+  * ci: Run shexli on the built extension package
+  * ci: Fetch the baseline helper from the shexli-ci action
+  * ci: Acknowledge the remaining shexli findings
+  * ci: Update workflow names to make them clearer
+  * docking: Don't change the dock state when already shown or hidden
+  * docking: Let the dock manager own the unredirection inhibition
+    (LP: #2168700)
+  * docking: Only inhibit unredirection when needed by the dock visibility
+    (LP: #2168593)
+  * docking: Unset barrier timeout when removing it
+  * docking: Move prepare / running the startup animation to the dock
+    (LP: #2150429)
+  * appIcons: Drop the workaround for the menu not closing on destroy
+  * windowPreview: Drop the workaround for a stale box size
+  * docking: Remove deprecated comment on a closed MR
+  * docking: Fix mapped settings not updating when unmanaged (LP: #2004554)
+  * docking: Let the dock setting override GNOME workspace isolation
+    (LP: #2004554)
+  * prefs: Show effective workspace isolation and allow overriding it
+  * docking: Keep overview workspaces narrow enough to show their neighbours
+    (LP: #2152773)
+  * docking: Scale the workspace max width ratio with the work area aspect ratio
+    (LP: #2152773)
+  * docking: Limit the workspace size on secondary monitors too (LP: #2152773)
+  * docking: Avoid setting a potentially unused variable
+  * docking: Don't limit the workspace size when there are no neighbours
+    (LP: #2152773)
+  * intellihide: Use strict edges in the overlap test
+  * appIcons: Cleanup support for translating plural forms
+  * Makefile: Actually support N__ for ngettext
+  * po: Rebuild dashtodock.pot on potfiles and contents changes
+  * appIconIndicators: Better use of ngettext and help translators
+  * po: Use standard string for translators
+  * docking: Expose dock show and hide animations
+  * docking: Activate the app of the dock under the pointer
+  * docking: Keep the hot key names in a single place
+  * docking: Simplify hotkey changes handling
+  * docking: Use public naming for updateDashVisibility
+  * Settings: Adjust alignment of keybinding items
+  * docking: Respect manualhide when showing the dock
+  * docking: Avoid adding multiple timeouts to handle each dock overlay
+  * docking: Keep the dock visible when a menu outlives shortcut timeout
+  * metadata: Release dash-to-dock v110
+  * github: Add review instructions for copilot
+  * docking: Inhibit unredirection when a covering window is under the dock
+    (LP: #2175696)
+  * docking: Destroy the app icons decorator before the notifications monitor
+  * docking: Use proper name for the a11y dock
+  * docking: Adjust the ctrl+alt+tab icon on switch to use upstream one
+  * appIconIndicators: Let the icon compose its accessible name
+  * appIconIndicators: Extract the notifications count
+  * appIcons: Prefix the hot key number to the accessible name
+  * docking: Add a helper for the dock a hot key acts on
+  * dash: Announce the number overlay to screen readers
+  * appIcons: Include progress in the accessible name
+  * appIcons: Include urgency in the accessible name
+  * appIcons: Announce urgent dock icons to screen readers
+  * appIcons: Expose iconContainer as public getter
+  * utils: Add helpers for the Clutter container child signals
+  * appIcons: Keep the number overlay above indicators
+  * metadata: Release dash-to-dock v111
+  * debian/gbp.conf: Only take LP: tags into the changelog
+
+  [ Tomasz Bojanowski ]
+  * Update Polish translation
+
+  [ Cristiano Nunes ]
+  * dash: Disable item expansion so icons do not share leftover space
+  * appIcons: Respect isolate-workspaces when cycling app windows (LP: #2174042)
+
+  [ AsciiWolf ]
+  * Update Czech translation.
+
+  [ Tobi ]
+  * docking: Only skip hiding when slider is also hidden (LP: #2179445)
+  * docking: Hide recreated docks immediately while still transparent
+    (LP: #2179445)
+
+  [ Mario Franca ]
+  * dash: fixed small typo in comment
+
+  [ pabloabugo ]
+  * Point website links to the new project location
+
+  [ Anuj Kumar ]
+  * docking: Restore panelBox height even if vfunc_allocate throws
+
+  [ yx64 ]
+  * docking: Use the panel box to find the monitor holding the top panel
+
+  [ tomocrafter ]
+  * windowPreview: Support new API for retrieving scroll adjustment
+  * dash: Simplify scroll adjustment retrieval
+
+  [ Artyom Zorin ]
+  * docking: Update autohide barriers after updating visibility mode
+
+  [ Vladimir Gutuev ]
+  * docking: Skip redundant rotation updates of wiggling urgent icons
+
+  [ Amr Ibrahim ]
+  * Update German translation
+
+  [ Jonas Ladner ]
+  * notificationsMonitor: Notify DND changes reliably
+
+ -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Thu, 03 Dec 2026 14:36:18 -0600
+
 gnome-shell-extension-ubuntu-dock (109ubuntu2) stonking; urgency=medium
 
   [ Marco Trevisan (Treviño) ]
