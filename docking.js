@@ -170,7 +170,8 @@ const DashSlideContainer = GObject.registerClass({
         } else if (this.side === St.Side.TOP) {
             const monitor = Main.layoutManager.monitors[this.monitorIndex];
             let yOffset = 0;
-            if (Main.panel.x === monitor.x && Main.panel.y === monitor.y &&
+            if (Main.layoutManager.panelBox.x === monitor.x &&
+                Main.layoutManager.panelBox.y === monitor.y &&
                 DockManager.settings.dockFixed)
                 yOffset = Main.panel.height;
             childBox.x1 = 0;
@@ -213,7 +214,8 @@ const DashSlideContainer = GObject.registerClass({
 
             if (this.side === St.Side.TOP && DockManager.settings.dockFixed) {
                 const monitor = Main.layoutManager.monitors[this.monitorIndex];
-                if (Main.panel.x === monitor.x && Main.panel.y === monitor.y) {
+                if (Main.layoutManager.panelBox.x === monitor.x &&
+                    Main.layoutManager.panelBox.y === monitor.y) {
                     minHeight += Main.panel.height;
                     natHeight += Main.panel.height;
                 }
@@ -676,8 +678,8 @@ const DockedDash = GObject.registerClass({
                 this._untrackDock();
                 this._trackDock();
 
-                this._updateAutoHideBarriers();
                 this._updateVisibilityMode();
+                this._updateAutoHideBarriers();
             },
         ], [
             settings,
@@ -939,14 +941,15 @@ const DockedDash = GObject.registerClass({
     }
 
     _animateOut(time, delay) {
-        if (this.dockState === State.HIDDEN)
+        if (this.dockState === State.HIDDEN && this._slider.slideX === 0)
             return;
 
         this.dockState = State.HIDING;
 
+        const animate = this.opacity > 0;
         this._slider.ease_property('slide-x', 0, {
-            duration: time * 1000,
-            delay: delay * 1000,
+            duration: animate ? time * 1000 : 0,
+            delay: animate ? delay * 1000 : 0,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 this.dockState = State.HIDDEN;
@@ -2490,9 +2493,6 @@ export class DockManager {
         this._vfuncInjections.addWithLabel(Labels.MAIN_DASH, ControlsManagerLayout.prototype,
             'allocate', function (container) {
                 /* eslint-disable no-invalid-this */
-                const oldPostAllocation = this._runPostAllocation;
-                this._runPostAllocation = () => {};
-
                 const monitor = Main.layoutManager.findMonitorForActor(container);
                 const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
                 const startX = workArea.x - monitor.x;
@@ -2507,15 +2507,21 @@ export class DockManager {
                 maybeAdjustBoxToDock(undefined, workAreaBox, spacing);
                 const oldStartY = workAreaBox.y1;
 
+                const oldPostAllocation = this._runPostAllocation;
                 const propertyInjections = new Utils.PropertyInjectionsHandler();
                 propertyInjections.add(Main.layoutManager.panelBox, 'height', {value: startY});
 
                 if (Main.layoutManager.panelBox.y === Main.layoutManager.primaryMonitor.y)
                     workAreaBox.y1 -= oldStartY;
 
-                this.vfunc_allocate(container, workAreaBox);
+                this._runPostAllocation = () => {};
+                try {
+                    this.vfunc_allocate(container, workAreaBox);
+                } finally {
+                    propertyInjections.destroy();
+                    this._runPostAllocation = oldPostAllocation;
+                }
 
-                propertyInjections.destroy();
                 workAreaBox.y1 = oldStartY;
 
                 const adjustActorHorizontalAllocation = actor => {
@@ -2531,7 +2537,6 @@ export class DockManager {
                 [this._searchEntry, this._workspacesThumbnails, this._searchController].forEach(
                     actor => adjustActorHorizontalAllocation(actor));
 
-                this._runPostAllocation = oldPostAllocation;
                 this._runPostAllocation();
                 /* eslint-enable no-invalid-this */
             });
@@ -2917,8 +2922,12 @@ export class IconAnimator {
             const progress = this._timeline.get_progress();
             const wiggleRotation = progress < 1 / 6 ? 15 * Math.sin(progress * 24 * Math.PI) : 0;
             const wigglers = this._animations.wiggle;
-            for (let i = 0, iMax = wigglers.length; i < iMax; i++)
-                wigglers[i].target.rotation_angle_z = wiggleRotation;
+            // Setting an unchanged angle still queues a redraw in Clutter.
+            for (let i = 0, iMax = wigglers.length; i < iMax; i++) {
+                const {target} = wigglers[i];
+                if (target.rotation_angle_z !== wiggleRotation)
+                    target.rotation_angle_z = wiggleRotation;
+            }
         });
     }
 
