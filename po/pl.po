@@ -10,8 +10,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 55\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-21 08:15+0200\n"
-"PO-Revision-Date: 2026-09-22 13:39+0200\n"
+"POT-Creation-Date: 2026-12-03 10:09+0100\n"
+"PO-Revision-Date: 2026-12-03 10:48+0100\n"
 "Last-Translator: Tomasz Bojanowski <tomasz@bojanowski.me>\n"
 "Language-Team: Polish\n"
 "Language: pl\n"
@@ -22,12 +22,12 @@ msgstr ""
 "|| n%100>=20) ? 1 : 2);\n"
 "X-Generator: Gtranslator 50.0\n"
 
-#. Translators: This will be followed by Display Name - Connector.
+#. TRANSLATORS: This will be followed by Display Name - Connector.
 #: prefs.js:387
 msgid "Primary monitor: "
 msgstr "Podstawowy ekran: "
 
-#. Translators: Followed by monitor index, Display Name - Connector.
+#. TRANSLATORS: Followed by monitor index, Display Name - Connector.
 #: prefs.js:393
 msgid "Secondary monitor "
 msgstr "Dodatkowy ekran "
@@ -44,85 +44,87 @@ msgstr "Po lewej"
 msgid "Intelligent autohide customization"
 msgstr "Dostosowanie inteligentnego ukrywania"
 
-#: prefs.js:508 prefs.js:831 prefs.js:890
+#: prefs.js:508 prefs.js:846 prefs.js:905
 msgid "Reset to defaults"
 msgstr "Przywróć domyślne"
 
-#: prefs.js:659
-msgid "Managed by GNOME Multitasking's Application Switching setting."
+#: prefs.js:667
+msgid "Follows GNOME Multitasking's Application Switching setting."
 msgstr ""
-"Zarządzane przez ustawienie „Przełączanie aplikacji” w sekcji "
-"„Wielozadaniowość” środowiska GNOME."
+"Podąża za ustawieniem „Przełączanie aplikacji” w panelu „Wielozadaniowość” "
+"środowiska GNOME."
 
-#: prefs.js:823
+#: prefs.js:838
 msgid "Show dock and application numbers"
 msgstr "Wyświetlanie doku i numerów aplikacji"
 
-#: prefs.js:882
+#: prefs.js:897
 msgid "Customize middle-click behavior"
 msgstr "Dostosowanie działania środkowego przycisku myszy"
 
-#: prefs.js:979
+#: prefs.js:994
 msgid "Customize running indicators"
 msgstr "Dostosowanie wskaźników okien"
 
-#: prefs.js:1094 Settings.ui:2211
+#: prefs.js:1109 Settings.ui:2211
 msgid "Customize opacity"
 msgstr "Dostosowanie nieprzejrzystości"
 
-#: docking.js:1352
-msgid "Dash"
-msgstr "Kokpit"
+#. TRANSLATORS: this is the name of the dock area on
+#. the ctrl+alt+tab a11y switch.
+#: docking.js:1466
+msgid "Dock"
+msgstr "Dok"
 
-#: docking.js:2653 appIcons.js:1205
+#: docking.js:2872 appIcons.js:1248
 msgid "Unpin"
 msgstr "Odepnij"
 
-#: docking.js:2653 appIcons.js:1211
+#: docking.js:2872 appIcons.js:1254
 msgid "Pin to Dock"
 msgstr "Przypnij do doku"
 
-#: appIcons.js:451
+#: appIcons.js:463
 #, javascript-format
 msgid "%s is updating, try again later"
 msgstr "Aplikacja %s jest aktualizowana, proszę spróbować później"
 
-#: appIcons.js:1115
+#: appIcons.js:1158
 #, javascript-format
 msgid "%s is being updated…"
 msgstr "Aplikacja %s jest aktualizowana…"
 
-#: appIcons.js:1126
+#: appIcons.js:1169
 msgid "All Windows"
 msgstr "Wszystkie okna"
 
-#. Translators: This is the heading of a list of open windows
-#: appIcons.js:1138
+#. TRANSLATORS: This is the heading of a list of open windows
+#: appIcons.js:1181
 msgid "Open Windows"
 msgstr "Otwarte okna"
 
-#: appIcons.js:1158
+#: appIcons.js:1201
 msgid "New Window"
 msgstr "Nowe okno"
 
-#: appIcons.js:1177
+#: appIcons.js:1220
 msgid "Launch using Integrated Graphics Card"
 msgstr "Uruchom za pomocą zintegrowanej karty graficznej"
 
-#: appIcons.js:1178
+#: appIcons.js:1221
 msgid "Launch using Discrete Graphics Card"
 msgstr "Uruchom za pomocą dedykowanej karty graficznej"
 
-#: appIcons.js:1223 appIcons.js:1249
+#: appIcons.js:1266 appIcons.js:1292
 msgid "App Details"
 msgstr "Informacje o aplikacji"
 
-#: appIcons.js:1278 appIcons.js:1290 Settings.ui:84 Settings.ui:156
+#: appIcons.js:1321 appIcons.js:1335 Settings.ui:84 Settings.ui:156
 #: Settings.ui:228
 msgid "Quit"
 msgstr "Zakończ"
 
-#: appIcons.js:1293
+#: appIcons.js:1338
 #, javascript-format
 msgid "Quit %d Window"
 msgid_plural "Quit %d Windows"
@@ -130,21 +132,45 @@ msgstr[0] "Zamknij %d okno"
 msgstr[1] "Zamknij %d okna"
 msgstr[2] "Zamknij %d okien"
 
-#: appIcons.js:1578
+#: appIcons.js:1623
 msgid "Dash to Dock"
 msgstr "Dash to Dock"
 
-#: appIcons.js:1580
+#: appIcons.js:1625
 msgid "Settings"
 msgstr "Ustawienia"
 
-#: appIconIndicators.js:918
+#. TRANSLATORS: This is the name of a dash item while the number
+#. overlay is shown, %d is the number of the hot key that launches
+#. the app and %s is the name of the app
+#: appIcons.js:1721
+#, javascript-format
+msgid "%d: %s"
+msgstr "%d: %s"
+
+#. TRANSLATORS: %s is the name of an app requesting attention.
+#: appIcons.js:1726
+#, javascript-format
+msgid "%s, needs attention"
+msgstr "%s, wymaga uwagi"
+
+#. TRANSLATORS: This is the accessible name for an app icon with
+#. unread notifications.
+#. %s is the name of the app, potentially including the overlay
+#. number, and %d the number of unread notifications.
+#: appIcons.js:1734
 #, javascript-format
 msgid "%s, %d unread notification"
 msgid_plural "%s, %d unread notifications"
 msgstr[0] "%s, %d nieprzeczytane powiadomienie"
 msgstr[1] "%s, %d nieprzeczytane powiadomienia"
 msgstr[2] "%s, %d nieprzeczytanych powiadomień"
+
+#. TRANSLATORS: %s is the app name and %d is its progress percentage.
+#: appIcons.js:1741
+#, javascript-format
+msgid "%s, %d%% complete"
+msgstr "%s, ukończono %d%%"
 
 #: locations.js:540
 msgid "Mount"
@@ -665,17 +691,17 @@ msgstr "Maksymalna nieprzejrzystość"
 msgid "Number overlay"
 msgstr "Nakładka z numerami"
 
-#: Settings.ui:2614
+#: Settings.ui:2615
 msgid ""
 "Temporarily show the application numbers over the icons, corresponding to "
 "the shortcut."
 msgstr "Wyświetla chwilowo na ikonach numery aplikacji powiązane ze skrótami."
 
-#: Settings.ui:2660
+#: Settings.ui:2661
 msgid "Show the dock if it is hidden"
 msgstr "Wyświetlanie ukrytego doku"
 
-#: Settings.ui:2671
+#: Settings.ui:2672
 msgid ""
 "If using autohide, the dock will appear for a short time when triggering the "
 "shortcut."
@@ -683,70 +709,70 @@ msgstr ""
 "Przy włączonym automatycznym ukrywaniu dok pojawia się na chwilę po "
 "naciśnięciu skrótu klawiszowego."
 
-#: Settings.ui:2714
+#: Settings.ui:2715
 msgid "Shortcut for the options above"
 msgstr "Skrót klawiszowy powyższych opcji"
 
-#: Settings.ui:2725
+#: Settings.ui:2727
 msgid "Syntax: <Shift>, <Ctrl>, <Alt>, <Super>"
 msgstr "Składnia: <Shift>, <Ctrl>, <Alt>, <Super>"
 
-#: Settings.ui:2772 Settings.ui:3070
+#: Settings.ui:2774 Settings.ui:3073
 msgid "Hide timeout (s)"
 msgstr "Opóźnienie ukrywania (s)"
 
-#: Settings.ui:2829
+#: Settings.ui:2832
 msgid "Show the dock by mouse hover on the screen edge."
 msgstr "Wyświetla dok po przemieszczeniu wskaźnika myszy do krawędzi ekranu."
 
-#: Settings.ui:2846
+#: Settings.ui:2849
 msgid "Autohide"
 msgstr "Automatyczne ukrywanie"
 
-#: Settings.ui:2867
+#: Settings.ui:2870
 msgid "Push to show: require pressure to show the dock"
 msgstr "Wyświetlanie naciskiem: wymaga dociśnięcia do krawędzi"
 
-#: Settings.ui:2878
+#: Settings.ui:2881
 msgid "Enable in fullscreen mode"
 msgstr "Wyświetlanie na pełnym ekranie"
 
-#: Settings.ui:2890
+#: Settings.ui:2893
 msgid "Show dock for urgent notifications"
 msgstr "Wyświetlanie doku przy pilnych powiadomieniach"
 
-#: Settings.ui:2919
+#: Settings.ui:2922
 msgid "Show the dock when it doesn't obstruct application windows."
 msgstr "Wyświetla dok, jeśli nie zakrywa okien aplikacji."
 
-#: Settings.ui:2936
+#: Settings.ui:2939
 msgid "Dodge windows"
 msgstr "Ukrywanie przed oknami"
 
-#: Settings.ui:2961
+#: Settings.ui:2964
 msgid "All windows"
 msgstr "Wszystkie okna"
 
-#: Settings.ui:2969
+#: Settings.ui:2972
 msgid "Only focused application's windows"
 msgstr "Tylko okna aktywnej aplikacji"
 
-#: Settings.ui:2976
+#: Settings.ui:2979
 msgid "Only maximized windows"
 msgstr "Tylko zmaksymalizowane okna"
 
-#: Settings.ui:2983
+#: Settings.ui:2986
 msgid "Always on top"
 msgstr "Zawsze na wierzchu"
 
-#: Settings.ui:3026
+#: Settings.ui:3029
 msgid "Animation duration (s)"
 msgstr "Czas animacji (s)"
 
-#: Settings.ui:3082
+#: Settings.ui:3085
 msgid "Show timeout (s)"
 msgstr "Opóźnienie wyświetlania (s)"
 
-#: Settings.ui:3094
+#: Settings.ui:3097
 msgid "Pressure threshold"
 msgstr "Próg nacisku"
