@@ -1729,6 +1729,11 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
                 dock.showDock();
         });
 
+        if (DockManager.settings.hotkeysOverlay) {
+            const dock = this._getActivationDock();
+            (docks.includes(dock) ? dock : docks[0])?.dash.announceNumberOverlay();
+        }
+
         const {shortcutTimeout} = DockManager.settings;
         this._numberOverlayTimeoutId = GLib.timeout_add(
             GLib.PRIORITY_DEFAULT, shortcutTimeout * 1000, () => {
