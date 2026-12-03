@@ -1,3 +1,21 @@
+gnome-shell-extension-ubuntu-dock (109ubuntu3) UNRELEASED; urgency=medium
+
+  [ Marco Trevisan (Treviño) ]
+  * debian: Update references to stonking branch
+  * docking: Inhibit unredirection when a covering window is under the dock
+    (LP: #2171177)
+
+  [ Tobi ]
+  * docking: Hide recreated docks immediately while still transparent
+    (LP: #2179445)
+  * docking: Only skip hiding when slider is also hidden (LP: #2179445)
+
+  [ Cristiano Nunes ]
+  * appIcons: Respect isolate-workspaces when cycling app windows
+    (LP: #2174042)
+
+ -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Thu, 03 Dec 2026 14:51:28 -0600
+
 gnome-shell-extension-ubuntu-dock (109ubuntu2) stonking; urgency=medium
 
   [ Marco Trevisan (Treviño) ]
