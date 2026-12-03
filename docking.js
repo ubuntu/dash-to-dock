@@ -2840,7 +2840,6 @@ export class DockManager {
             this._fm1Client.destroy();
             this._fm1Client = null;
         }
-        this._notificationsMonitor.destroy();
         this._appSpread.destroy();
         this._trash?.destroy();
         this._trash = null;
@@ -2850,6 +2849,7 @@ export class DockManager {
         this._iconTheme = null;
         this._remoteModel?.destroy();
         this._appIconsDecorator?.destroy();
+        this._notificationsMonitor.destroy();
         this._settings = null;
         this._appSwitcherSettings = null;
         this._windowTracker = null;
