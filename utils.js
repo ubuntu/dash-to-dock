@@ -21,6 +21,16 @@ export const SignalsHandlerFlags = Object.freeze({
     CONNECT_AFTER: 1,
 });
 
+// TODO: Drop this when GNOME 45 is no longer supported.
+export const ContainerSignals = Object.freeze({
+    CHILD_ADDED: GObject.signal_lookup('actor-added', Clutter.Actor.$gtype)
+        ? 'actor-added'
+        : 'child-added',
+    CHILD_REMOVED: GObject.signal_lookup('actor-removed', Clutter.Actor.$gtype)
+        ? 'actor-removed'
+        : 'child-removed',
+});
+
 const GENERIC_KEY = Symbol('generic');
 
 /**

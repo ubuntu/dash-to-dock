@@ -3,7 +3,6 @@
 import {
     Clutter,
     Cogl,
-    GObject,
     Meta,
     St,
 } from './dependencies/gi.js';
@@ -386,22 +385,13 @@ class Transparency {
             this._base_actor_style = '';
 
 
-        let addedSignal = 'child-added';
-        let removedSignal = 'child-removed';
-
-        // for compatibility with Gnome Shell 45
-        if (GObject.signal_lookup('actor-added', global.window_group)) {
-            addedSignal = 'actor-added';
-            removedSignal = 'actor-removed';
-        }
-
         this._signalsHandler.addWithLabel(Labels.TRANSPARENCY, [
             global.window_group,
-            addedSignal,
+            Utils.ContainerSignals.CHILD_ADDED,
             this._onWindowActorAdded.bind(this),
         ], [
             global.window_group,
-            removedSignal,
+            Utils.ContainerSignals.CHILD_REMOVED,
             this._onWindowActorRemoved.bind(this),
         ], [
             global.window_manager,
