@@ -1,4 +1,4 @@
-gnome-shell-extension-ubuntu-dock (111ubuntu1) UNRELEASED; urgency=medium
+gnome-shell-extension-ubuntu-dock (111ubuntu1) tenacious; urgency=medium
 
   [ Marco Trevisan (Treviño) ]
   * ci: Run shexli on the built extension package
@@ -107,7 +107,7 @@ gnome-shell-extension-ubuntu-dock (111ubuntu1) UNRELEASED; urgency=medium
   [ Jonas Ladner ]
   * notificationsMonitor: Notify DND changes reliably
 
- -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Thu, 03 Dec 2026 14:36:18 -0600
+ -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Thu, 03 Dec 2026 14:40:44 -0600
 
 gnome-shell-extension-ubuntu-dock (109ubuntu2) stonking; urgency=medium
 
