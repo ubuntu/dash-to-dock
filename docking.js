@@ -1314,6 +1314,11 @@ const DockedDash = GObject.registerClass({
     }
 
     _resetPosition() {
+        // workareas-changed is emitted before monitors-changed, so the dock
+        // can still refer to a monitor that has just been removed.
+        if (this.monitorIndex >= global.display.get_n_monitors())
+            return;
+
         const {dockFixed: fixedIsEnabled, dockExtended: extendHeight} = DockManager.settings;
 
         if (fixedIsEnabled)
