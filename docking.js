@@ -2130,6 +2130,14 @@ export class DockManager {
         }
     }
 
+    _onMonitorsChanged() {
+        // Mutter queues its fullscreen check before emitting monitors-changed,
+        // so drop the docks of the removed layout before it can run.
+        this._restoreDash();
+        this._deleteDocks();
+        this._toggle();
+    }
+
     _toggle() {
         if (this._toggleLater)
             return;
@@ -2199,7 +2207,7 @@ export class DockManager {
         this._signalsHandler.addWithLabel(Labels.SETTINGS, [
             Utils.getMonitorManager(),
             'monitors-changed',
-            this._toggle.bind(this),
+            () => this._onMonitorsChanged(),
         ], [
             Main.sessionMode,
             'updated',
