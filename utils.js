@@ -33,6 +33,9 @@ export const ContainerSignals = Object.freeze({
 
 const GENERIC_KEY = Symbol('generic');
 
+// Function wrappers installed by every InjectionsHandler, mapped to their injection.
+const injectedWrappers = new WeakMap();
+
 /**
  * Simplify global signals and function injections handling
  * abstract class
@@ -426,15 +429,46 @@ export class InjectionsHandler extends BasicHandler {
         if (!(original instanceof Function))
             throw new Error(`Function ${name}() is not available for ${object}`);
 
-        object[name] = function (...args) {
+        const injection = {
+            object,
+            name,
+            original,
+            ownProperty: Object.prototype.hasOwnProperty.call(object, name),
+            active: true,
+        };
+        /* eslint-disable no-invalid-this, func-style */
+        const wrapper = function (...args) {
+            if (!injection.active)
+                return original.apply(this, args);
             return injectedFunction.call(this, original, ...args);
         };
-        return [object, name, original];
+        /* eslint-enable no-invalid-this, func-style */
+        injectedWrappers.set(wrapper, injection);
+        object[name] = wrapper;
+        return [object, name, wrapper];
     }
 
     _remove(item) {
-        const [object, name, original] = item;
-        object[name] = original;
+        const [object, name, wrapper] = item;
+        injectedWrappers.get(wrapper).active = false;
+
+        // Another extension may have wrapped this function after us: it holds our
+        // wrapper as its original and puts it back when it is removed, so writing
+        // our original into the slot would silently drop its injection. Our
+        // wrapper is now a pass-through and stays in that chain; only our own
+        // inactive wrappers on top of the slot are unwound.
+        let top = object[name];
+        for (let injection = injectedWrappers.get(top);
+            injection?.object === object && injection.name === name && !injection.active;
+            injection = injectedWrappers.get(top)) {
+            if (injection.ownProperty)
+                object[name] = injection.original;
+            else
+                delete object[name];
+            if (object[name] === top)
+                break;
+            top = object[name];
+        }
     }
 }
 
