@@ -42,7 +42,9 @@ export class FileManager1Client {
                     this._updateWindows();
                     this._updateLocationMap();
                 }
-            }, this._cancellable);
+            }, this._cancellable,
+            // Do not start the file manager just to connect: it publishes the property while it runs.
+            Gio.DBusProxyFlags.DO_NOT_AUTO_START_AT_CONSTRUCTION);
 
         this._signalsHandler.add([
             this._proxy,
