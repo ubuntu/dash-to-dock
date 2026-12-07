@@ -1508,6 +1508,9 @@ const DockedDash = GObject.registerClass({
             if (global.workspace_manager.layout_columns > global.workspace_manager.layout_rows) {
                 prevDirection = Meta.MotionDirection.UP;
                 nextDirection = Meta.MotionDirection.DOWN;
+            } else if (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL) {
+                prevDirection = Meta.MotionDirection.RIGHT;
+                nextDirection = Meta.MotionDirection.LEFT;
             } else {
                 prevDirection = Meta.MotionDirection.LEFT;
                 nextDirection = Meta.MotionDirection.RIGHT;
