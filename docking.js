@@ -1636,7 +1636,9 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
     }
 
     destroy() {
-        this._hideOverlay();
+        // The docks are destroyed right after: only stop the overlay timeout,
+        // updating their visibility could query a monitor that is gone.
+        this._hideOverlay({docks: []});
 
         // Remove keybindings
         this._disableHotKeys();
