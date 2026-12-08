@@ -1631,7 +1631,7 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
     }
 
     destroy() {
-        this._hideOverlay();
+        this._hideOverlay({docks: []});
 
         // Remove keybindings
         this._disableHotKeys();
