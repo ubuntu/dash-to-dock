@@ -373,6 +373,7 @@ const DockSettings = GObject.registerClass({
         const dockMonitorCombo = this._builder.get_object('dock_monitor_combo');
 
         this._monitors = [];
+        this._updatingSettings = true;
         dockMonitorCombo.remove_all();
         let primaryIndex = -1;
 
@@ -403,6 +404,7 @@ const DockSettings = GObject.registerClass({
 
         if (dockMonitorCombo.get_active() < 0 && primaryIndex >= 0)
             dockMonitorCombo.set_active(primaryIndex);
+        this._updatingSettings = false;
     }
 
     _update_scroll_action_warning() {
