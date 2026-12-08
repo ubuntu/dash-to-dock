@@ -382,6 +382,10 @@ const DockSettings = GObject.registerClass({
         const isPreferred = monitor => serialMatches.length === 1
             ? monitor === serialMatches[0]
             : monitor.connector === preferredMonitorByConnector;
+        const activeMonitors = this._monitorsConfig.monitors.filter(m => m.active);
+        const monitorName = monitor => monitor.serial && activeMonitors.some(m =>
+            m !== monitor && m.displayName === monitor.displayName)
+            ? `${monitor.displayName} (${monitor.serial})` : monitor.displayName;
         const dockMonitorCombo = this._builder.get_object('dock_monitor_combo');
 
         this._monitors = [];
@@ -397,14 +401,14 @@ const DockSettings = GObject.registerClass({
             if (monitor.isPrimary) {
                 dockMonitorCombo.append_text(
                     /* TRANSLATORS: This will be followed by Display Name - Connector. */
-                    `${__('Primary monitor: ') + monitor.displayName} - ${
+                    `${__('Primary monitor: ') + monitorName(monitor)} - ${
                         monitor.connector}`);
                 primaryIndex = this._monitors.length;
             } else {
                 dockMonitorCombo.append_text(
                     /* TRANSLATORS: Followed by monitor index, Display Name - Connector. */
                     `${__('Secondary monitor ') + (monitor.index + 1)} - ${
-                        monitor.displayName} - ${monitor.connector}`);
+                        monitorName(monitor)} - ${monitor.connector}`);
             }
 
             this._monitors.push(monitor);
