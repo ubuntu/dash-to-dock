@@ -753,6 +753,11 @@ const DockedDash = GObject.registerClass({
         if (!this.visible || !this._monitor)
             return false;
 
+        // workareas-changed and the layout manager can get here before the
+        // old docks are deleted, while their monitor may be gone.
+        if (this.monitorIndex >= global.display.get_n_monitors())
+            return false;
+
         switch (this.dockState) {
         case State.SHOWING:
         case State.HIDING:
