@@ -753,6 +753,9 @@ const DockedDash = GObject.registerClass({
         if (!this.visible || !this._monitor)
             return false;
 
+        if (this.monitorIndex >= global.display.get_n_monitors())
+            return false;
+
         switch (this.dockState) {
         case State.SHOWING:
         case State.HIDING:
