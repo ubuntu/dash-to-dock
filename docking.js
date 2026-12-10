@@ -2232,6 +2232,10 @@ export class DockManager {
             this._toggle.bind(this),
         ], [
             this._settings,
+            'changed::preferred-monitor-by-serial',
+            this._toggle.bind(this),
+        ], [
+            this._settings,
             'changed::dock-position',
             this._toggle.bind(this),
         ], [
@@ -2267,6 +2271,19 @@ export class DockManager {
             'isolate-workspaces', value => value || undefined);
     }
 
+    _getPreferredMonitorConnector(monitorManager) {
+        const {preferredMonitorByConnector, preferredMonitorBySerial} = this.settings;
+
+        // Meta.MonitorManager.get_monitors() is public since mutter 49
+        if (!preferredMonitorBySerial || Config.PACKAGE_VERSION.split('.')[0] < 49)
+            return preferredMonitorByConnector;
+
+        const monitors = monitorManager.get_monitors().filter(m =>
+            m.is_active() && m.get_serial() === preferredMonitorBySerial);
+        return monitors.length === 1
+            ? monitors[0].get_connector() : preferredMonitorByConnector;
+    }
+
     _createDocks() {
         // If there are no monitors (headless configurations, but it can also
         // happen temporary while disconnecting and reconnecting monitors), just
@@ -2282,7 +2299,7 @@ export class DockManager {
         if (this._preferredMonitorIndex === -2) {
             const monitorManager = Utils.getMonitorManager();
             this._preferredMonitorIndex = monitorManager.get_monitor_for_connector(
-                this.settings.preferredMonitorByConnector);
+                this._getPreferredMonitorConnector(monitorManager));
         } else if (this._preferredMonitorIndex >= 0) {
             // Primary monitor used to be always 0 in Gdk, but the shell has a different
             // concept (where the order depends on mutter order).
