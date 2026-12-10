@@ -2968,11 +2968,12 @@ export class IconAnimator {
     constructor(actor) {
         this._count = 0;
         this._started = false;
+        this._animationsEnabled = false;
         this._animations = {
             wiggle: [],
         };
         this._timeline = new Clutter.Timeline({
-            duration: AnimationUtils.adjustAnimationTime(ICON_ANIMATOR_DURATION) || 1,
+            duration: ICON_ANIMATOR_DURATION,
             repeat_count: -1,
             actor,
         });
@@ -2995,8 +2996,22 @@ export class IconAnimator {
     }
 
     _updateSettings() {
-        this._timeline.set_duration(
-            AnimationUtils.adjustAnimationTime(ICON_ANIMATOR_DURATION) || 1);
+        const duration = AnimationUtils.adjustAnimationTime(ICON_ANIMATOR_DURATION);
+        const wasEnabled = this._animationsEnabled;
+        this._animationsEnabled = duration > 0;
+        if (this._animationsEnabled) {
+            this._timeline.set_duration(duration);
+            if (!wasEnabled && this._started && this._count > 0)
+                this._timeline.start();
+        } else if (wasEnabled) {
+            this._timeline.stop();
+            const wigglers = this._animations.wiggle;
+            for (let i = 0, iMax = wigglers.length; i < iMax; i++) {
+                const {target} = wigglers[i];
+                if (target.rotation_angle_z !== 0)
+                    target.rotation_angle_z = 0;
+            }
+        }
     }
 
     destroy() {
@@ -3014,14 +3029,14 @@ export class IconAnimator {
     }
 
     pause() {
-        if (this._started && this._count > 0)
+        if (this._started && this._count > 0 && this._animationsEnabled)
             this._timeline.stop();
 
         this._started = false;
     }
 
     start() {
-        if (!this._started && this._count > 0)
+        if (!this._started && this._count > 0 && this._animationsEnabled)
             this._timeline.start();
 
         this._started = true;
@@ -3031,7 +3046,7 @@ export class IconAnimator {
         const targetDestroyId = target.connect('destroy',
             () => this.removeAnimation(target, name));
         this._animations[name].push({target, targetDestroyId});
-        if (this._started && this._count === 0)
+        if (this._started && this._count === 0 && this._animationsEnabled)
             this._timeline.start();
 
         this._count++;
@@ -3045,7 +3060,7 @@ export class IconAnimator {
                 target.disconnect(pair.targetDestroyId);
                 pairs.splice(i, 1);
                 this._count--;
-                if (this._started && this._count === 0)
+                if (this._started && this._count === 0 && this._animationsEnabled)
                     this._timeline.stop();
 
                 return;
