@@ -1512,8 +1512,13 @@ const DockedDash = GObject.registerClass({
         // This was inspired to desktop-scroller@obsidien.github.com
         const onScrollEvent = event => {
             // When in overview change workspace only in windows view
-            if (Main.overview.visible)
-                return false;
+            if (Main.overview.visible) {
+                const {overviewControls} = DockManager.getDefault();
+                const inWindowsView = overviewControls._stateAdjustment.value ===
+                    OverviewControls.ControlsState.WINDOW_PICKER;
+                if (!inWindowsView || overviewControls._searchController.searchActive)
+                    return false;
+            }
 
             const activeWs = global.workspace_manager.get_active_workspace();
             let direction = null;
@@ -1563,28 +1568,6 @@ const DockedDash = GObject.registerClass({
 
                 ws = activeWs.get_neighbor(direction);
 
-                if (!Main.wm._workspaceSwitcherPopup) {
-                    // Support Workspace Grid extension showing their custom
-                    // Grid Workspace Switcher
-                    if (global.workspace_manager.workspace_grid !== undefined) {
-                        Main.wm._workspaceSwitcherPopup =
-                            global.workspace_manager.workspace_grid.getWorkspaceSwitcherPopup();
-                    } else {
-                        Main.wm._workspaceSwitcherPopup = new WorkspaceSwitcherPopup.WorkspaceSwitcherPopup();
-                        this._workspaceSwitcherPopup = Main.wm._workspaceSwitcherPopup;
-
-                        this._signalsHandler.add(Main.wm._workspaceSwitcherPopup, 'destroy', actor => {
-                            delete this._workspaceSwitcherPopup;
-                            if (Main.wm._workspaceSwitcherPopup === actor)
-                                delete Main.wm._workspaceSwitcherPopup;
-                        });
-                    }
-                }
-                // Set the actor non reactive, so that it doesn't prevent the
-                // clicks events from reaching the dash actor. I can't see a reason
-                // why it should be reactive.
-                Main.wm._workspaceSwitcherPopup.reactive = false;
-
                 // If Workspace Grid is installed, let them handle the scroll behavior.
                 if (global.workspace_manager.workspace_grid !== undefined)
                     ws = global.workspace_manager.workspace_grid.actionMoveWorkspace(direction);
@@ -1592,8 +1575,32 @@ const DockedDash = GObject.registerClass({
                     Main.wm.actionMoveWorkspace(ws);
 
                 // Do not show workspaceSwitcher in overview
-                if (!Main.overview.visible)
+                if (!Main.overview.visible) {
+                    if (!Main.wm._workspaceSwitcherPopup) {
+                        // Support Workspace Grid extension showing their custom
+                        // Grid Workspace Switcher
+                        if (global.workspace_manager.workspace_grid !== undefined) {
+                            Main.wm._workspaceSwitcherPopup =
+                                global.workspace_manager.workspace_grid.getWorkspaceSwitcherPopup();
+                        } else {
+                            Main.wm._workspaceSwitcherPopup =
+                                new WorkspaceSwitcherPopup.WorkspaceSwitcherPopup();
+                            this._workspaceSwitcherPopup = Main.wm._workspaceSwitcherPopup;
+
+                            this._signalsHandler.add(Main.wm._workspaceSwitcherPopup,
+                                'destroy', actor => {
+                                    delete this._workspaceSwitcherPopup;
+                                    if (Main.wm._workspaceSwitcherPopup === actor)
+                                        delete Main.wm._workspaceSwitcherPopup;
+                                });
+                        }
+                    }
+                    // Set the actor non reactive, so that it doesn't prevent the
+                    // clicks events from reaching the dash actor. I can't see a reason
+                    // why it should be reactive.
+                    Main.wm._workspaceSwitcherPopup.reactive = false;
                     Main.wm._workspaceSwitcherPopup.display(ws.index());
+                }
 
                 return true;
             } else {
