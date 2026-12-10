@@ -42,7 +42,9 @@ export class FileManager1Client {
                     this._updateWindows();
                     this._updateLocationMap();
                 }
-            }, this._cancellable);
+            }, this._cancellable,
+            // Nautilus publishes the property; follow it only while it runs instead of starting it at login.
+            Gio.DBusProxyFlags.DO_NOT_AUTO_START);
 
         this._signalsHandler.add([
             this._proxy,
