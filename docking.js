@@ -1512,8 +1512,13 @@ const DockedDash = GObject.registerClass({
         // This was inspired to desktop-scroller@obsidien.github.com
         const onScrollEvent = event => {
             // When in overview change workspace only in windows view
-            if (Main.overview.visible)
-                return false;
+            if (Main.overview.visible) {
+                const {overviewControls, searchController} = DockManager.getDefault();
+                const inWindowsView = overviewControls._stateAdjustment.value ===
+                    OverviewControls.ControlsState.WINDOW_PICKER;
+                if (!inWindowsView || searchController.searchActive)
+                    return false;
+            }
 
             const activeWs = global.workspace_manager.get_active_workspace();
             let direction = null;
