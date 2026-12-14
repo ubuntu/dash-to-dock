@@ -246,10 +246,14 @@ const DockSettings = GObject.registerClass({
         if (!this._monitors?.length || this._updatingSettings)
             return;
 
-        const preferredMonitor = this._monitors[combo.get_active()].connector;
+        const monitor = this._monitors[combo.get_active()];
+        const serialIsUnique = monitor.serial &&
+            this._monitors.filter(m => m.serial === monitor.serial).length === 1;
 
         this._updatingSettings = true;
-        this._settings.set_string('preferred-monitor-by-connector', preferredMonitor);
+        this._settings.set_string('preferred-monitor-by-serial',
+            serialIsUnique ? monitor.serial : '');
+        this._settings.set_string('preferred-monitor-by-connector', monitor.connector);
         this._settings.set_int('preferred-monitor', -2);
         this._updatingSettings = false;
     }
@@ -370,9 +374,22 @@ const DockSettings = GObject.registerClass({
         // Monitor options
         const preferredMonitor = this._settings.get_int('preferred-monitor');
         const preferredMonitorByConnector = this._settings.get_string('preferred-monitor-by-connector');
+        const preferredMonitorBySerial = this._settings.get_string('preferred-monitor-by-serial');
+        const serialMatches = preferredMonitorBySerial
+            ? this._monitorsConfig.monitors.filter(m =>
+                m.active && m.serial === preferredMonitorBySerial)
+            : [];
+        const isPreferred = monitor => serialMatches.length === 1
+            ? monitor === serialMatches[0]
+            : monitor.connector === preferredMonitorByConnector;
+        const activeMonitors = this._monitorsConfig.monitors.filter(m => m.active);
+        const monitorName = monitor => monitor.serial && activeMonitors.some(m =>
+            m !== monitor && m.displayName === monitor.displayName)
+            ? `${monitor.displayName} (${monitor.serial})` : monitor.displayName;
         const dockMonitorCombo = this._builder.get_object('dock_monitor_combo');
 
         this._monitors = [];
+        this._updatingSettings = true;
         dockMonitorCombo.remove_all();
         let primaryIndex = -1;
 
@@ -384,25 +401,26 @@ const DockSettings = GObject.registerClass({
             if (monitor.isPrimary) {
                 dockMonitorCombo.append_text(
                     /* TRANSLATORS: This will be followed by Display Name - Connector. */
-                    `${__('Primary monitor: ') + monitor.displayName} - ${
+                    `${__('Primary monitor: ') + monitorName(monitor)} - ${
                         monitor.connector}`);
                 primaryIndex = this._monitors.length;
             } else {
                 dockMonitorCombo.append_text(
                     /* TRANSLATORS: Followed by monitor index, Display Name - Connector. */
                     `${__('Secondary monitor ') + (monitor.index + 1)} - ${
-                        monitor.displayName} - ${monitor.connector}`);
+                        monitorName(monitor)} - ${monitor.connector}`);
             }
 
             this._monitors.push(monitor);
 
             if (monitor.index === preferredMonitor ||
-                (preferredMonitor === -2 && preferredMonitorByConnector === monitor.connector))
+                (preferredMonitor === -2 && isPreferred(monitor)))
                 dockMonitorCombo.set_active(this._monitors.length - 1);
         }
 
         if (dockMonitorCombo.get_active() < 0 && primaryIndex >= 0)
             dockMonitorCombo.set_active(primaryIndex);
+        this._updatingSettings = false;
     }
 
     _update_scroll_action_warning() {
@@ -419,6 +437,8 @@ const DockSettings = GObject.registerClass({
         this._settings.connect('changed::preferred-monitor',
             () => this._updateMonitorsSettings());
         this._settings.connect('changed::preferred-monitor-by-connector',
+            () => this._updateMonitorsSettings());
+        this._settings.connect('changed::preferred-monitor-by-serial',
             () => this._updateMonitorsSettings());
 
         // Position option

@@ -327,6 +327,11 @@
       <summary>Monitor on which putting the dock (by connector)</summary>
       <description>Set on which monitor to put the dock, for example 'DisplayPort-0'. Use 'primary' for primary one. This setting is only used if 'preferred-monitor' is -2.</description>
     </key>
+    <key type="s" name="preferred-monitor-by-serial">
+      <default>""</default>
+      <summary>Monitor on which putting the dock (by serial number)</summary>
+      <description>Serial number of the monitor for the dock, as reported by its EDID. When exactly one connected monitor has it, it takes precedence over 'preferred-monitor-by-connector', so the dock stays on the same monitor even if connector names change. Leave empty to use the connector. This setting is only used if 'preferred-monitor' is -2.</description>
+    </key>
     <key type="b" name="multi-monitor">
       <default>false</default>
       <summary>Enable multi-monitor docks</summary>
