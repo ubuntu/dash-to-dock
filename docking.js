@@ -858,8 +858,6 @@ const DockedDash = GObject.registerClass({
     }
 
     _onOverviewShowing() {
-        this.add_style_class_name('overview');
-
         this._ignoreHover = true;
         this._intellihide.disable();
         this._removeAnimations();
@@ -872,7 +870,6 @@ const DockedDash = GObject.registerClass({
     }
 
     _onOverviewHidden() {
-        this.remove_style_class_name('overview');
         this.updateDashVisibility();
     }
 
