@@ -70,13 +70,20 @@ export class ThemeManager {
             () => this._queueUpdateCustomTheme(),
             Utils.SignalsHandlerFlags.CONNECT_AFTER);
 
+        this._themeSignalsBlocked = false;
         const maybeUpdateCustomTheme = () => {
             if (this._actor.mapped) {
-                this._signalsHandler.unblockWithLabel(Labels.THEME_CHANGED);
+                if (this._themeSignalsBlocked) {
+                    this._signalsHandler.unblockWithLabel(Labels.THEME_CHANGED);
+                    this._themeSignalsBlocked = false;
+                }
                 this._queueUpdateCustomTheme();
             } else {
                 this._dequeueUpdateCustomTheme();
-                this._signalsHandler.blockWithLabel(Labels.THEME_CHANGED);
+                if (!this._themeSignalsBlocked) {
+                    this._signalsHandler.blockWithLabel(Labels.THEME_CHANGED);
+                    this._themeSignalsBlocked = true;
+                }
             }
         };
 
