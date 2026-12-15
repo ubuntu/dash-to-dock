@@ -43,6 +43,14 @@ make: msgfmt: No such file or directory
 
 In this case install the `gettext` package from your distribution's repository.
 
+### Dragging files to windows
+
+While dragging a file from another application, hold it over an application
+icon in the dock to bring that application's window to the front, the same way
+the Windows taskbar behaves. Applications with a single window are raised
+directly; applications with several windows show their window previews, and
+holding the drag over one of them raises that window. The file can then be
+dropped into the window.
 
 ## Bug Reporting
 

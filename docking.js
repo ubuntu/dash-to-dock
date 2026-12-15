@@ -32,6 +32,7 @@ import {
     AppSpread,
     DockDash,
     DesktopIconsIntegration,
+    DragDropManager,
     FileManager1API,
     Intellihide,
     LauncherAPI,
@@ -1522,9 +1523,6 @@ const DockedDash = GObject.registerClass({
             if (global.workspace_manager.layout_columns > global.workspace_manager.layout_rows) {
                 prevDirection = Meta.MotionDirection.UP;
                 nextDirection = Meta.MotionDirection.DOWN;
-            } else if (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL) {
-                prevDirection = Meta.MotionDirection.RIGHT;
-                nextDirection = Meta.MotionDirection.LEFT;
             } else {
                 prevDirection = Meta.MotionDirection.LEFT;
                 nextDirection = Meta.MotionDirection.RIGHT;
@@ -1914,6 +1912,7 @@ export class DockManager {
         this._discreteGpuAvailable = AppDisplay.discreteGpuAvailable;
         this._appSpread = new AppSpread.AppSpread();
         this._notificationsMonitor = new NotificationsMonitor.NotificationsMonitor();
+        this._dragDropManager = new DragDropManager.DragDropManager();
         this._windowTracker = Shell.WindowTracker.get_default();
 
         const needsRemoteModel = () =>
@@ -2907,6 +2906,7 @@ export class DockManager {
             this._fm1Client = null;
         }
         this._appSpread.destroy();
+        this._dragDropManager.destroy();
         this._trash?.destroy();
         this._trash = null;
         Locations.unWrapFileManagerApp();

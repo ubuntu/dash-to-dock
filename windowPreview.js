@@ -35,11 +35,15 @@ const MAX_PREVIEW_GENERATION_ATTEMPTS = 15;
 const MENU_MARGINS = 10;
 
 export class WindowPreviewMenu extends PopupMenu.PopupMenu {
-    constructor(source) {
+    constructor(source, {dragMode = false} = {}) {
         super(source, 0.5, Utils.getPosition());
 
         // We want to keep the item hovered while the menu is up
         this.blockSourceEvents = true;
+
+        // Previews shown during a drag are informational only: they must not
+        // grab the focus nor close the source tooltip.
+        this._dragMode = dragMode;
 
         this._source = source;
         this._app = this._source.app;
@@ -78,8 +82,43 @@ export class WindowPreviewMenu extends PopupMenu.PopupMenu {
         if (windows.length > 0) {
             this._redisplay();
             this.open(BoxPointer.PopupAnimation.FULL);
-            this.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
-            this._source.emit('sync-tooltip');
+
+            if (!this._dragMode) {
+                this.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
+                this._source.emit('sync-tooltip');
+            }
+        }
+    }
+
+    /**
+     * Find the window preview item containing @actor, if any.
+     *
+     * @param {Clutter.Actor|null} actor
+     * @returns {Meta.Window|null}
+     */
+    windowForActor(actor) {
+        for (let current = actor; current && current !== this.actor;
+            current = current.get_parent()) {
+            if (current._window)
+                return current._window;
+        }
+
+        return null;
+    }
+
+    /**
+     * Highlight the preview of @window while a drag hovers over it.
+     *
+     * @param {Meta.Window|null} window
+     */
+    setHoveredWindow(window) {
+        const items = this._previewBox?._getMenuItems() ?? [];
+
+        for (const item of items) {
+            if (item._window === window)
+                item.add_style_pseudo_class('hover');
+            else
+                item.remove_style_pseudo_class('hover');
         }
     }
 
