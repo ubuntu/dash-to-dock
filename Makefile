@@ -28,6 +28,7 @@ EXTRA_MODULES = \
                 utils.js \
                 dbusmenuUtils.js \
                 desktopIconsIntegration.js \
+                dragDropManager.js \
                 Settings.ui \
                 $(NULL)
 
