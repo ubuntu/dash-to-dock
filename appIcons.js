@@ -350,7 +350,6 @@ export const DockAbstractAppIcon = GObject.registerClass({
         const interestingWindows = this.getInterestingWindows();
         this.windowsCount = interestingWindows.length;
         this._updateRunningState();
-        this._updateFocusState();
         this._updateUrgentWindows(interestingWindows);
 
         if (Docking.DockManager.settings.isolateWorkspaces) {
@@ -363,6 +362,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
 
     _updateRunningState() {
         this.running = (this.app.state === Shell.AppState.RUNNING) && this.windowsCount;
+        this._updateFocusState();
     }
 
     _updateFocusState() {
@@ -582,6 +582,8 @@ export const DockAbstractAppIcon = GObject.registerClass({
 
         // We customize the action only when the application is already running
         if (this.running) {
+            this._updateFocusState();
+            const isFocused = this.focused || windows.some(w => w?.has_focus?.());
             const hasUrgentWindows = !!this._urgentWindows.size;
             const singleOrUrgentWindows = windows.length === 1 || hasUrgentWindows;
             switch (buttonAction) {
@@ -591,7 +593,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
                 if (!Main.overview.visible || modifiers) {
                     // If we have button=2 or a modifier, allow minimization even if
                     // the app is not focused
-                    if (this.focused && !hasUrgentWindows || button === 2 ||
+                    if (isFocused && !hasUrgentWindows || button === 2 ||
                         modifiers & Clutter.ModifierType.SHIFT_MASK) {
                         // minimize all windows on double click and always in
                         // the case of primary click without additional modifiers
@@ -613,7 +615,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
                 // (no modifiers, no middle click).
                 if (singleOrUrgentWindows && !modifiers && button === 1) {
                     const [w] = windows;
-                    if (this.focused) {
+                    if (isFocused) {
                         if (buttonAction !== clickAction.FOCUS_OR_APP_SPREAD) {
                             // Window is raised, minimize it
                             this._minimizeWindow(w);
@@ -632,7 +634,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
 
             case clickAction.CYCLE_WINDOWS:
                 if (!Main.overview.visible) {
-                    if (this.focused && !hasUrgentWindows) {
+                    if (isFocused && !hasUrgentWindows) {
                         this._cycleThroughWindows();
                     } else {
                         // Activate the first window
@@ -645,7 +647,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
                 break;
 
             case clickAction.FOCUS_OR_PREVIEWS:
-                if (this.focused && !hasUrgentWindows &&
+                if (isFocused && !hasUrgentWindows &&
                     (windows.length > 1 || modifiers || button !== 1)) {
                     this._windowPreviews();
                 } else {
@@ -656,7 +658,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
                 break;
 
             case clickAction.FOCUS_MINIMIZE_OR_PREVIEWS:
-                if (this.focused && !hasUrgentWindows) {
+                if (isFocused && !hasUrgentWindows) {
                     if (windows.length > 1 || modifiers || button !== 1)
                         this._windowPreviews();
                     else if (!Main.overview.visible)
@@ -696,7 +698,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
                 if (!Main.overview.visible) {
                     if (singleOrUrgentWindows && !modifiers && button === 1) {
                         const [w] = windows;
-                        if (this.focused) {
+                        if (isFocused) {
                             // Window is raised, minimize it
                             this._minimizeWindow(w);
                         } else {
@@ -713,7 +715,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
                 break;
 
             case clickAction.FOCUS_OR_APP_SPREAD:
-                if (this.focused && !singleOrUrgentWindows && !modifiers && button === 1) {
+                if (isFocused && !singleOrUrgentWindows && !modifiers && button === 1) {
                     shouldHideOverview = false;
                     this._doubleClickGesture?.cancel();
                     Docking.DockManager.getDefault().appSpread.toggle(this.app);
@@ -724,11 +726,11 @@ export const DockAbstractAppIcon = GObject.registerClass({
                 break;
 
             case clickAction.FOCUS_MINIMIZE_OR_APP_SPREAD:
-                if (this.focused && !singleOrUrgentWindows && !modifiers && button === 1) {
+                if (isFocused && !singleOrUrgentWindows && !modifiers && button === 1) {
                     shouldHideOverview = false;
                     this._doubleClickGesture?.cancel();
                     Docking.DockManager.getDefault().appSpread.toggle(this.app);
-                } else if (!this.focused) {
+                } else if (!isFocused) {
                     // Activate the first window
                     Main.activateWindow(windows[0]);
                 } else {
