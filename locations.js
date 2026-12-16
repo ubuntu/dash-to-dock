@@ -578,9 +578,10 @@ class MountableVolumeAppInfo extends LocationAppInfo {
         const fallbackIcon = this.icon;
         try {
             const info = await mountIcon.get_file().query_info_async(
-                Gio.FILE_ATTRIBUTE_STANDARD_TYPE,
+                `${Gio.FILE_ATTRIBUTE_STANDARD_TYPE},${Gio.FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE}`,
                 Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_LOW, this.cancellable);
             if (info.get_file_type() === Gio.FileType.REGULAR &&
+                Gio.content_type_is_a(info.get_content_type(), 'image/*') &&
                 this.icon === fallbackIcon && this.mount?.get_icon() === mountIcon)
                 this.icon = mountIcon;
         } catch {}
