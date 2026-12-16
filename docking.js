@@ -759,6 +759,9 @@ const DockedDash = GObject.registerClass({
         if (!this.visible || !this._monitor)
             return false;
 
+        if (this.monitorIndex >= global.display.get_n_monitors())
+            return false;
+
         switch (this.dockState) {
         case State.SHOWING:
         case State.HIDING:
@@ -1648,7 +1651,7 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
     }
 
     destroy() {
-        this._hideOverlay();
+        this._hideOverlay({docks: []});
 
         // Remove keybindings
         this._disableHotKeys();
@@ -2147,6 +2150,12 @@ export class DockManager {
         }
     }
 
+    _onMonitorsChanged() {
+        this._restoreDash();
+        this._deleteDocks();
+        this._toggle();
+    }
+
     _toggle() {
         if (this._toggleLater)
             return;
@@ -2216,7 +2225,7 @@ export class DockManager {
         this._signalsHandler.addWithLabel(Labels.SETTINGS, [
             Utils.getMonitorManager(),
             'monitors-changed',
-            this._toggle.bind(this),
+            () => this._onMonitorsChanged(),
         ], [
             Main.sessionMode,
             'updated',
