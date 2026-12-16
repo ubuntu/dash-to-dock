@@ -1,3 +1,10 @@
+gnome-shell-extension-ubuntu-dock (109ubuntu4) UNRELEASED; urgency=medium
+
+  [ Jonas Ladner ]
+  * notificationsMonitor: Notify DND changes reliably (LP: #2152036)
+
+ -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Wed, 16 Dec 2026 16:08:10 +0100
+
 gnome-shell-extension-ubuntu-dock (109ubuntu3) stonking; urgency=medium
 
   [ Marco Trevisan (Treviño) ]
