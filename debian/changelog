@@ -1,4 +1,4 @@
-gnome-shell-extension-ubuntu-dock (105ubuntu2) UNRELEASED; urgency=medium
+gnome-shell-extension-ubuntu-dock (105ubuntu2) resolute; urgency=medium
 
   [ Sergio Costas Rodriguez ]
   * appIcons: Fix DEFAULT dot position (LP: #2155129)
@@ -69,7 +69,7 @@ gnome-shell-extension-ubuntu-dock (105ubuntu2) UNRELEASED; urgency=medium
   [ Jonas Ladner ]
   * notificationsMonitor: Notify DND changes reliably (LP: #2152036)
 
- -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Thu, 17 Dec 2026 02:17:33 +0100
+ -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Thu, 17 Dec 2026 02:19:22 +0100
 
 gnome-shell-extension-ubuntu-dock (105ubuntu1) resolute; urgency=medium
 
