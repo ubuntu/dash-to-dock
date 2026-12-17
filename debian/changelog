@@ -1,3 +1,76 @@
+gnome-shell-extension-ubuntu-dock (105ubuntu2) UNRELEASED; urgency=medium
+
+  [ Sergio Costas Rodriguez ]
+  * appIcons: Fix DEFAULT dot position (LP: #2155129)
+
+  [ Marco Trevisan (Treviño) ]
+  * utils: Improve disconnection of signals when parent objects are destroyed
+  * utils: Monitor connected objects for destruction
+  * extension: Disable the extension on shutdown (LP: #2150670)
+  * docking: Override overview adjustment value to stay hidden during startup
+    (LP: #2153406)
+  * docking: Avoid adjusting size during startup (LP: #2150429)
+  * docking: Use a place-holder dash actor during startup (LP: #2150429)
+  * utils: Fix property injection when mixing accessors and values
+    (LP: #2153406)
+  * docking: Force hasOverview to false on startup when overview is disabled
+    (LP: #2153406)
+  * docking: Define a dummy showAppsButton on the dummy dash (LP: #2150429)
+  * docking: Avoid accessing to main dock before staging it (LP: #2150429)
+  * theming: Rely on the actor's style-changed to update the theme
+  * theming: Remove destroyed flag
+  * theming: Queue the theme update out of the allocation cycle (LP: #2150429)
+  * docking: Bind to settings changes only after tracking the dock
+    (LP: #2150429)
+  * theming: Do not reload theme at each actor style update (LP: #2150429)
+  * docking: Connect dock to global signals only after mapping (LP: #2150429)
+  * docking: reset position only once mapped (LP: #2150429)
+  * dash: Only redisplay once mapped (LP: #2150429)
+  * docking: Stop tracking the old dash when it gets destroyed (LP: #2150670)
+  * appSpread: Override default key and mouse handlers (LP: #2168578)
+  * docking: Only disable unredirect when shown over a fullscreen window
+    (LP: #2168593)
+  * docking: Move prepare / running the startup animation to the dock
+    (LP: #2150429)
+  * docking: Unset barrier timeout when removing it
+  * docking: Fix mapped settings not updating when unmanaged (LP: #2004554)
+  * docking: Let the dock setting override GNOME workspace isolation
+    (LP: #2004554)
+  * prefs: Show effective workspace isolation and allow overriding it
+    (LP: #2004554)
+  * docking: Keep overview workspaces narrow enough to show their neighbours
+    (LP: #2152773)
+  * docking: Scale the workspace max width ratio with the work area aspect ratio
+    (LP: #2152773)
+  * docking: Limit the workspace size on secondary monitors too (LP: #2152773)
+  * docking: Avoid setting a potentially unused variable (LP: #2152773)
+  * docking: Don't limit the workspace size when there are no neighbours
+    (LP: #2152773)
+  * intellihide: Use strict edges in the overlap test (LP: #2169916)
+  * docking: Activate the app of the dock under the pointer (LP: #2155066)
+  * debian/gbp.conf: Only take LP: tags into the changelog
+  * debian: Update for resolute branching
+
+  [ Paul Geoghegan ]
+  * appIconIndicators: Announce unread notification count to screen readers
+    (LP: #2168574)
+
+  [ Tomasz Bojanowski ]
+  * locations: Translate error messages before formatting them
+  * appIcons: Use the extension gettext domain for strings not in the shell
+
+  [ Cristiano Nunes ]
+  * dash: Disable item expansion so icons do not share leftover space
+    (LP: #2170248)
+
+  [ Trsnaqe ]
+  * docking: Re-create remote model on state-changed, not changed (LP: #2152036)
+
+  [ Jonas Ladner ]
+  * notificationsMonitor: Notify DND changes reliably (LP: #2152036)
+
+ -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Thu, 17 Dec 2026 02:17:33 +0100
+
 gnome-shell-extension-ubuntu-dock (105ubuntu1) resolute; urgency=medium
 
   [ AsciiWolf ]
