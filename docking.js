@@ -2571,9 +2571,15 @@ export class DockManager {
         };
 
         this._vfuncInjections.addWithLabel(Labels.MAIN_DASH, ControlsManagerLayout.prototype,
-            'allocate', function (container) {
+            'allocate', function (container, box) {
                 /* eslint-disable no-invalid-this */
                 const monitor = Main.layoutManager.findMonitorForActor(container);
+                // The monitor may be gone already, while the shell is still updating them
+                if (!monitor) {
+                    this.vfunc_allocate(container, box);
+                    return;
+                }
+
                 const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
                 const startX = workArea.x - monitor.x;
                 const startY = workArea.y - monitor.y;
@@ -2591,7 +2597,7 @@ export class DockManager {
                 const propertyInjections = new Utils.PropertyInjectionsHandler();
                 propertyInjections.add(Main.layoutManager.panelBox, 'height', {value: startY});
 
-                if (Main.layoutManager.panelBox.y === Main.layoutManager.primaryMonitor.y)
+                if (Main.layoutManager.panelBox.y === Main.layoutManager.primaryMonitor?.y)
                     workAreaBox.y1 -= oldStartY;
 
                 this._runPostAllocation = () => {};
@@ -2728,6 +2734,9 @@ export class DockManager {
                 // so can be removed when that gets merged (or bypassed on newer shell
                 // versions).
                 const monitor = Main.layoutManager.monitors[this._monitorIndex];
+                if (!monitor)
+                    return;
+
                 const [contentWidth, contentHeight] = this._bin.get_content_box().get_size();
                 const [mX1, mX2] = [monitor.x, monitor.x + monitor.width];
                 const [mY1, mY2] = [monitor.y, monitor.y + monitor.height];
