@@ -1910,7 +1910,8 @@ export class DockManager {
         this._strutsManager = new StrutsManager();
         this._desktopIconsUsableArea = new DesktopIconsIntegration.DesktopIconsUsableAreaClass(extension);
         this._oldDash = Main.overview.isDummy ? null : Main.overview.dash;
-        this._signalsHandler.add(this._oldDash, 'destroy', () => (this._oldDash = null));
+        if (this._oldDash)
+            this._signalsHandler.add(this._oldDash, 'destroy', () => (this._oldDash = null));
         this._discreteGpuAvailable = AppDisplay.discreteGpuAvailable;
         this._appSpread = new AppSpread.AppSpread();
         this._notificationsMonitor = new NotificationsMonitor.NotificationsMonitor();
@@ -2432,26 +2433,38 @@ export class DockManager {
             return;
         }
 
-        // Hide usual Dash
-        this._oldDash.hide();
+        // The original dash may have been destroyed by its owner
+        if (this._oldDash) {
+            // Hide usual Dash
+            this._oldDash.hide();
 
-        // Also set dash width to 1, so it's almost not taken into account by code
-        // calculating the reserved space in the overview. The reason to keep it at 1 is
-        // to allow its visibility change to trigger an allocation of the appGrid which
-        // in turn is triggering the appsIcon spring animation, required when no other
-        // actors has this effect, i.e in horizontal mode and without the workspaceThumbnails
-        // 1 static workspace only)
-        this._oldDash.set_height(1);
+            // Also set dash width to 1, so it's almost not taken into account by code
+            // calculating the reserved space in the overview. The reason to keep it at 1 is
+            // to allow its visibility change to trigger an allocation of the appGrid which
+            // in turn is triggering the appsIcon spring animation, required when no other
+            // actors has this effect, i.e in horizontal mode and without the workspaceThumbnails
+            // 1 static workspace only)
+            this._oldDash.set_height(1);
 
-        this._signalsHandler.addWithLabel(Labels.OLD_DASH_CHANGES, [
-            this._oldDash,
-            'notify::visible',
-            () => this._oldDash.hide(),
-        ], [
-            this._oldDash,
-            'notify::height',
-            () => this._oldDash.set_height(1),
-        ]);
+            this._signalsHandler.addWithLabel(Labels.OLD_DASH_CHANGES, [
+                this._oldDash,
+                'notify::visible',
+                () => this._oldDash?.hide(),
+            ], [
+                this._oldDash,
+                'notify::height',
+                () => this._oldDash?.set_height(1),
+            ]);
+
+            // We also need to ignore max-size changes
+            this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
+                'setMaxSize', () => {});
+            this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
+                'allocate', () => {});
+            // And to return the preferred height depending on the state
+            this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
+                'get_preferred_height', () => [0, 0]);
+        }
 
         // Pretend I'm the dash: meant to make app grid swarm animation come from
         // the right position of the appShowButton.
@@ -2459,23 +2472,17 @@ export class DockManager {
             this.overviewControls.dash = this.mainDock.dash;
             this.searchController._showAppsButton = this.mainDock.dash.showAppsButton;
 
+            if (!this._oldDash)
+                return;
+
             // And to return the preferred height depending on the state
             this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
                 'get_preferred_height', (_originalMethod, ...args) => {
-                    if (this.mainDock.isHorizontal && !this.settings.dockFixed)
+                    if (this.mainDock?.isHorizontal && !this.settings.dockFixed)
                         return this.mainDock.get_preferred_height(...args);
                     return [0, 0];
                 });
         };
-
-        // We also need to ignore max-size changes
-        this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
-            'setMaxSize', () => {});
-        this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
-            'allocate', () => {});
-        // And to return the preferred height depending on the state
-        this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
-            'get_preferred_height', () => [0, 0]);
 
         const ControlsManagerLayout = this.overviewControls.layout_manager.constructor;
 
@@ -2826,20 +2833,21 @@ export class DockManager {
     }
 
     _restoreDash() {
-        if (!this._oldDash || this.overviewControls.dash === this._oldDash)
-            return;
-
         this._signalsHandler.removeWithLabel(Labels.OLD_DASH_CHANGES);
         [this._methodInjections, this._vfuncInjections, this._propertyInjections].forEach(
             injections => injections.removeWithLabel(Labels.MAIN_DASH));
 
+        // Not checking isDummy: it's also true on lock screen, where we must restore
+        if (!this._oldDash)
+            return;
+
         this.overviewControls.layout_manager._dash = this._oldDash;
         this.overviewControls.dash = this._oldDash;
         this.searchController._showAppsButton = this._oldDash.showAppsButton;
-        Main.overview.dash.show();
-        Main.overview.dash.set_height(-1); // reset default dash size
+        this._oldDash.show();
+        this._oldDash.set_height(-1); // reset default dash size
         // This force the recalculation of the icon size
-        Main.overview.dash._maxHeight = -1;
+        this._oldDash._maxHeight = -1;
     }
 
     get overviewControls() {
