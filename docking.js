@@ -2549,7 +2549,7 @@ export class DockManager {
 
             maybeAdjustBoxSize(state, box, spacing);
 
-            if (this.mainDock.isHorizontal || this.settings.dockFixed)
+            if (!this.mainDock || this.mainDock.isHorizontal || this.settings.dockFixed)
                 return box;
 
             const [, preferredWidth] = this.mainDock.get_preferred_width(
@@ -2635,11 +2635,12 @@ export class DockManager {
             '_computeWorkspacesBoxForState',
             function (originalFunction, state, ...args) {
                 /* eslint-disable no-invalid-this */
-                if (state === OverviewControls.ControlsState.HIDDEN)
+                const dockManager = DockManager.getDefault();
+                if (!dockManager || state === OverviewControls.ControlsState.HIDDEN)
                     return originalFunction.call(this, state, ...args);
 
                 const box = workspaceBoxOriginFixer.call(this, originalFunction, state, ...args);
-                const dock = DockManager.getDefault().getDockByMonitor(Main.layoutManager.primaryIndex);
+                const dock = dockManager.getDockByMonitor(Main.layoutManager.primaryIndex);
                 if (!dock)
                     return box;
 
@@ -2660,11 +2661,12 @@ export class DockManager {
             '_getWorkspacesBoxForState',
             function (originalFunction, state, ...args) {
                 /* eslint-disable no-invalid-this */
-                if (state === OverviewControls.ControlsState.HIDDEN)
+                const dockManager = DockManager.getDefault();
+                if (!dockManager || state === OverviewControls.ControlsState.HIDDEN)
                     return originalFunction.call(this, state, ...args);
 
                 const box = workspaceBoxOriginFixer.call(this, originalFunction, state, ...args);
-                const dock = DockManager.getDefault().getDockByMonitor(this._monitorIndex);
+                const dock = dockManager.getDockByMonitor(this._monitorIndex);
                 if (!dock)
                     return box;
 
@@ -2696,8 +2698,8 @@ export class DockManager {
             '_finish',
             function (originalFunction, ...args) {
                 /* eslint-disable no-invalid-this */
-                if (this.constructor.name === 'CtrlAltTabPopup') {
-                    const dockManager = DockManager.getDefault();
+                const dockManager = DockManager.getDefault();
+                if (dockManager && this.constructor.name === 'CtrlAltTabPopup') {
                     if (dockManager._inCtrlAltTabSwitcher)
                         return;
 
@@ -2746,11 +2748,12 @@ export class DockManager {
             '_getFirstFitAllWorkspaceBox', function (originalFunction, ...args) {
                 /* eslint-disable no-invalid-this */
                 const box = originalFunction.call(this, ...args);
-                if (DockManager.settings.dockFixed ||
+                const dockManager = DockManager.getDefault();
+                if (!dockManager || dockManager.settings.dockFixed ||
                     this._monitorIndex === Main.layoutManager.primaryIndex)
                     return box;
 
-                const dock = DockManager.getDefault().getDockByMonitor(this._monitorIndex);
+                const dock = dockManager.getDockByMonitor(this._monitorIndex);
                 if (!dock)
                     return box;
 

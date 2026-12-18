@@ -1511,6 +1511,9 @@ function getApps() {
     const dockManager = Docking.DockManager.getDefault();
     const locationApps = [];
 
+    if (!dockManager)
+        return locationApps;
+
     if (dockManager.removables)
         locationApps.push(...dockManager.removables.getApps());
 
