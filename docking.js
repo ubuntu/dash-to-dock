@@ -1895,6 +1895,9 @@ export class DockManager {
         if (DockManager._singleton)
             throw new Error('DashToDock has been already initialized');
         DockManager._singleton = this;
+        /* Array of all the docks created */
+        this._allDocks = [];
+        this._unredirectInhibited = false;
         this._extension = extension;
         this._signalsHandler = new Utils.GlobalSignalsHandler(this);
         this._methodInjections = new Utils.InjectionsHandler(this);
@@ -1910,7 +1913,8 @@ export class DockManager {
         this._strutsManager = new StrutsManager();
         this._desktopIconsUsableArea = new DesktopIconsIntegration.DesktopIconsUsableAreaClass(extension);
         this._oldDash = Main.overview.isDummy ? null : Main.overview.dash;
-        this._signalsHandler.add(this._oldDash, 'destroy', () => (this._oldDash = null));
+        if (this._oldDash)
+            this._signalsHandler.add(this._oldDash, 'destroy', () => (this._oldDash = null));
         this._discreteGpuAvailable = AppDisplay.discreteGpuAvailable;
         this._appSpread = new AppSpread.AppSpread();
         this._notificationsMonitor = new NotificationsMonitor.NotificationsMonitor();
@@ -1958,9 +1962,6 @@ export class DockManager {
 
         this._ensureLocations();
 
-        /* Array of all the docks created */
-        this._allDocks = [];
-        this._unredirectInhibited = false;
         this._signalsHandler.add([
             global.display,
             'in-fullscreen-changed',
@@ -2155,7 +2156,14 @@ export class DockManager {
             delete this._toggleLater;
             this._restoreDash();
             this._deleteDocks();
-            this._createDocks();
+            try {
+                this._createDocks();
+            } catch (e) {
+                // Go back to the shell's own dash until the next attempt
+                logError(e);
+                this._restoreDash();
+                this._deleteDocks();
+            }
             this.emit('toggled');
         });
     }
@@ -2432,26 +2440,38 @@ export class DockManager {
             return;
         }
 
-        // Hide usual Dash
-        this._oldDash.hide();
+        // The original dash may have been destroyed by its owner
+        if (this._oldDash) {
+            // Hide usual Dash
+            this._oldDash.hide();
 
-        // Also set dash width to 1, so it's almost not taken into account by code
-        // calculating the reserved space in the overview. The reason to keep it at 1 is
-        // to allow its visibility change to trigger an allocation of the appGrid which
-        // in turn is triggering the appsIcon spring animation, required when no other
-        // actors has this effect, i.e in horizontal mode and without the workspaceThumbnails
-        // 1 static workspace only)
-        this._oldDash.set_height(1);
+            // Also set dash width to 1, so it's almost not taken into account by code
+            // calculating the reserved space in the overview. The reason to keep it at 1 is
+            // to allow its visibility change to trigger an allocation of the appGrid which
+            // in turn is triggering the appsIcon spring animation, required when no other
+            // actors has this effect, i.e in horizontal mode and without the workspaceThumbnails
+            // 1 static workspace only)
+            this._oldDash.set_height(1);
 
-        this._signalsHandler.addWithLabel(Labels.OLD_DASH_CHANGES, [
-            this._oldDash,
-            'notify::visible',
-            () => this._oldDash.hide(),
-        ], [
-            this._oldDash,
-            'notify::height',
-            () => this._oldDash.set_height(1),
-        ]);
+            this._signalsHandler.addWithLabel(Labels.OLD_DASH_CHANGES, [
+                this._oldDash,
+                'notify::visible',
+                () => this._oldDash?.hide(),
+            ], [
+                this._oldDash,
+                'notify::height',
+                () => this._oldDash?.set_height(1),
+            ]);
+
+            // We also need to ignore max-size changes
+            this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
+                'setMaxSize', () => {});
+            this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
+                'allocate', () => {});
+            // And to return the preferred height depending on the state
+            this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
+                'get_preferred_height', () => [0, 0]);
+        }
 
         // Pretend I'm the dash: meant to make app grid swarm animation come from
         // the right position of the appShowButton.
@@ -2459,23 +2479,17 @@ export class DockManager {
             this.overviewControls.dash = this.mainDock.dash;
             this.searchController._showAppsButton = this.mainDock.dash.showAppsButton;
 
+            if (!this._oldDash)
+                return;
+
             // And to return the preferred height depending on the state
             this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
                 'get_preferred_height', (_originalMethod, ...args) => {
-                    if (this.mainDock.isHorizontal && !this.settings.dockFixed)
+                    if (this.mainDock?.isHorizontal && !this.settings.dockFixed)
                         return this.mainDock.get_preferred_height(...args);
                     return [0, 0];
                 });
         };
-
-        // We also need to ignore max-size changes
-        this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
-            'setMaxSize', () => {});
-        this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
-            'allocate', () => {});
-        // And to return the preferred height depending on the state
-        this._methodInjections.addWithLabel(Labels.MAIN_DASH, this._oldDash,
-            'get_preferred_height', () => [0, 0]);
 
         const ControlsManagerLayout = this.overviewControls.layout_manager.constructor;
 
@@ -2542,7 +2556,7 @@ export class DockManager {
 
             maybeAdjustBoxSize(state, box, spacing);
 
-            if (this.mainDock.isHorizontal || this.settings.dockFixed)
+            if (!this.mainDock || this.mainDock.isHorizontal || this.settings.dockFixed)
                 return box;
 
             const [, preferredWidth] = this.mainDock.get_preferred_width(
@@ -2557,9 +2571,15 @@ export class DockManager {
         };
 
         this._vfuncInjections.addWithLabel(Labels.MAIN_DASH, ControlsManagerLayout.prototype,
-            'allocate', function (container) {
+            'allocate', function (container, box) {
                 /* eslint-disable no-invalid-this */
                 const monitor = Main.layoutManager.findMonitorForActor(container);
+                // The monitor may be gone already, while the shell is still updating them
+                if (!monitor) {
+                    this.vfunc_allocate(container, box);
+                    return;
+                }
+
                 const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
                 const startX = workArea.x - monitor.x;
                 const startY = workArea.y - monitor.y;
@@ -2577,7 +2597,7 @@ export class DockManager {
                 const propertyInjections = new Utils.PropertyInjectionsHandler();
                 propertyInjections.add(Main.layoutManager.panelBox, 'height', {value: startY});
 
-                if (Main.layoutManager.panelBox.y === Main.layoutManager.primaryMonitor.y)
+                if (Main.layoutManager.panelBox.y === Main.layoutManager.primaryMonitor?.y)
                     workAreaBox.y1 -= oldStartY;
 
                 this._runPostAllocation = () => {};
@@ -2628,11 +2648,12 @@ export class DockManager {
             '_computeWorkspacesBoxForState',
             function (originalFunction, state, ...args) {
                 /* eslint-disable no-invalid-this */
-                if (state === OverviewControls.ControlsState.HIDDEN)
+                const dockManager = DockManager.getDefault();
+                if (!dockManager || state === OverviewControls.ControlsState.HIDDEN)
                     return originalFunction.call(this, state, ...args);
 
                 const box = workspaceBoxOriginFixer.call(this, originalFunction, state, ...args);
-                const dock = DockManager.getDefault().getDockByMonitor(Main.layoutManager.primaryIndex);
+                const dock = dockManager.getDockByMonitor(Main.layoutManager.primaryIndex);
                 if (!dock)
                     return box;
 
@@ -2653,11 +2674,12 @@ export class DockManager {
             '_getWorkspacesBoxForState',
             function (originalFunction, state, ...args) {
                 /* eslint-disable no-invalid-this */
-                if (state === OverviewControls.ControlsState.HIDDEN)
+                const dockManager = DockManager.getDefault();
+                if (!dockManager || state === OverviewControls.ControlsState.HIDDEN)
                     return originalFunction.call(this, state, ...args);
 
                 const box = workspaceBoxOriginFixer.call(this, originalFunction, state, ...args);
-                const dock = DockManager.getDefault().getDockByMonitor(this._monitorIndex);
+                const dock = dockManager.getDockByMonitor(this._monitorIndex);
                 if (!dock)
                     return box;
 
@@ -2689,8 +2711,8 @@ export class DockManager {
             '_finish',
             function (originalFunction, ...args) {
                 /* eslint-disable no-invalid-this */
-                if (this.constructor.name === 'CtrlAltTabPopup') {
-                    const dockManager = DockManager.getDefault();
+                const dockManager = DockManager.getDefault();
+                if (dockManager && this.constructor.name === 'CtrlAltTabPopup') {
                     if (dockManager._inCtrlAltTabSwitcher)
                         return;
 
@@ -2712,6 +2734,9 @@ export class DockManager {
                 // so can be removed when that gets merged (or bypassed on newer shell
                 // versions).
                 const monitor = Main.layoutManager.monitors[this._monitorIndex];
+                if (!monitor)
+                    return;
+
                 const [contentWidth, contentHeight] = this._bin.get_content_box().get_size();
                 const [mX1, mX2] = [monitor.x, monitor.x + monitor.width];
                 const [mY1, mY2] = [monitor.y, monitor.y + monitor.height];
@@ -2739,11 +2764,12 @@ export class DockManager {
             '_getFirstFitAllWorkspaceBox', function (originalFunction, ...args) {
                 /* eslint-disable no-invalid-this */
                 const box = originalFunction.call(this, ...args);
-                if (DockManager.settings.dockFixed ||
+                const dockManager = DockManager.getDefault();
+                if (!dockManager || dockManager.settings.dockFixed ||
                     this._monitorIndex === Main.layoutManager.primaryIndex)
                     return box;
 
-                const dock = DockManager.getDefault().getDockByMonitor(this._monitorIndex);
+                const dock = dockManager.getDockByMonitor(this._monitorIndex);
                 if (!dock)
                     return box;
 
@@ -2826,20 +2852,21 @@ export class DockManager {
     }
 
     _restoreDash() {
-        if (!this._oldDash || this.overviewControls.dash === this._oldDash)
-            return;
-
         this._signalsHandler.removeWithLabel(Labels.OLD_DASH_CHANGES);
         [this._methodInjections, this._vfuncInjections, this._propertyInjections].forEach(
             injections => injections.removeWithLabel(Labels.MAIN_DASH));
 
+        // Not checking isDummy: it's also true on lock screen, where we must restore
+        if (!this._oldDash)
+            return;
+
         this.overviewControls.layout_manager._dash = this._oldDash;
         this.overviewControls.dash = this._oldDash;
         this.searchController._showAppsButton = this._oldDash.showAppsButton;
-        Main.overview.dash.show();
-        Main.overview.dash.set_height(-1); // reset default dash size
+        this._oldDash.show();
+        this._oldDash.set_height(-1); // reset default dash size
         // This force the recalculation of the icon size
-        Main.overview.dash._maxHeight = -1;
+        this._oldDash._maxHeight = -1;
     }
 
     get overviewControls() {
@@ -2892,41 +2919,56 @@ export class DockManager {
     }
 
     destroy() {
-        this.emit('destroy');
-        if (this._toggleLater) {
-            Utils.laterRemove(this._toggleLater);
-            delete this._toggleLater;
-        }
-        this._restoreDash();
-        this._deleteDocks();
-        this._revertPanelCorners();
-        if (this._oldSelectorMargin)
-            this.searchController.margin_bottom = this._oldSelectorMargin;
-        if (this._fm1Client) {
-            this._fm1Client.destroy();
-            this._fm1Client = null;
-        }
-        this._appSpread.destroy();
-        this._trash?.destroy();
-        this._trash = null;
-        Locations.unWrapFileManagerApp();
-        this._removables?.destroy();
-        this._removables = null;
+        // Each step runs even if a previous one failed, or the shell stays patched
+        [
+            () => this.emit('destroy'),
+            () => {
+                if (this._toggleLater) {
+                    Utils.laterRemove(this._toggleLater);
+                    delete this._toggleLater;
+                }
+            },
+            () => this._restoreDash(),
+            () => this._deleteDocks(),
+            () => this._revertPanelCorners(),
+            () => {
+                if (this._oldSelectorMargin)
+                    this.searchController.margin_bottom = this._oldSelectorMargin;
+            },
+            () => {
+                this._fm1Client?.destroy();
+                this._fm1Client = null;
+            },
+            () => this._appSpread?.destroy(),
+            () => {
+                this._trash?.destroy();
+                this._trash = null;
+            },
+            () => Locations.unWrapFileManagerApp(),
+            () => {
+                this._removables?.destroy();
+                this._removables = null;
+            },
+            () => this._remoteModel?.destroy(),
+            () => this._appIconsDecorator?.destroy(),
+            () => this._notificationsMonitor?.destroy(),
+            () => this._desktopIconsUsableArea?.destroy(),
+            () => this._strutsManager?.destroy(),
+        ].forEach(step => {
+            try {
+                step();
+            } catch (e) {
+                logError(e);
+            }
+        });
+
         this._iconTheme = null;
-        this._remoteModel?.destroy();
-        this._appIconsDecorator?.destroy();
-        this._notificationsMonitor.destroy();
         this._settings = null;
         this._appSwitcherSettings = null;
         this._windowTracker = null;
         this._oldDash = null;
-
-        this._desktopIconsUsableArea?.destroy();
         this._desktopIconsUsableArea = null;
-
-        this._strutsManager?.destroy();
         this._strutsManager = null;
-
         this._extension = null;
         DockManager._singleton = null;
     }

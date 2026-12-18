@@ -427,14 +427,21 @@ export class InjectionsHandler extends BasicHandler {
             throw new Error(`Function ${name}() is not available for ${object}`);
 
         object[name] = function (...args) {
+            if (wrapper.removed)
+                return original.apply(this, args);
             return injectedFunction.call(this, original, ...args);
         };
-        return [object, name, original];
+        const wrapper = object[name];
+        wrapper.removed = false;
+        return [object, name, original, wrapper];
     }
 
     _remove(item) {
-        const [object, name, original] = item;
-        object[name] = original;
+        const [object, name, original, wrapper] = item;
+        // Others may still hold a reference to our wrapper, so make it inert
+        wrapper.removed = true;
+        if (object[name] === wrapper)
+            object[name] = original;
     }
 }
 
@@ -519,11 +526,15 @@ export class PropertyInjectionsHandler extends BasicHandler {
         }
 
         Object.defineProperty(instance, name, injectedPropertyDescriptor);
-        return [instance, name, originalPropertyDescriptor];
+        return [instance, name, originalPropertyDescriptor, injectedPropertyDescriptor.get];
     }
 
     _remove(item) {
-        const [instance, name, originalPropertyDescriptor] = item;
+        const [instance, name, originalPropertyDescriptor, injectedGet] = item;
+        // Someone else replaced our getter, do not overwrite it
+        if (injectedGet && Object.getOwnPropertyDescriptor(instance, name)?.get !== injectedGet)
+            return;
+
         if (originalPropertyDescriptor)
             Object.defineProperty(instance, name, originalPropertyDescriptor);
         else
