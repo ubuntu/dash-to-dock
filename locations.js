@@ -1014,7 +1014,7 @@ function wrapWindowsBackedApp(shellApp) {
         },
     }, {readOnly: false});
 
-    shellApp._sources.add(GLib.idle_add(GLib.DEFAULT_PRIORITY, () => {
+    shellApp._sources.add(GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
         shellApp._updateWindows();
         shellApp._sources.delete(GLib.main_current_source().source_id);
         return GLib.SOURCE_REMOVE;
