@@ -1895,6 +1895,9 @@ export class DockManager {
         if (DockManager._singleton)
             throw new Error('DashToDock has been already initialized');
         DockManager._singleton = this;
+        /* Array of all the docks created */
+        this._allDocks = [];
+        this._unredirectInhibited = false;
         this._extension = extension;
         this._signalsHandler = new Utils.GlobalSignalsHandler(this);
         this._methodInjections = new Utils.InjectionsHandler(this);
@@ -1959,9 +1962,6 @@ export class DockManager {
 
         this._ensureLocations();
 
-        /* Array of all the docks created */
-        this._allDocks = [];
-        this._unredirectInhibited = false;
         this._signalsHandler.add([
             global.display,
             'in-fullscreen-changed',
@@ -2903,41 +2903,56 @@ export class DockManager {
     }
 
     destroy() {
-        this.emit('destroy');
-        if (this._toggleLater) {
-            Utils.laterRemove(this._toggleLater);
-            delete this._toggleLater;
-        }
-        this._restoreDash();
-        this._deleteDocks();
-        this._revertPanelCorners();
-        if (this._oldSelectorMargin)
-            this.searchController.margin_bottom = this._oldSelectorMargin;
-        if (this._fm1Client) {
-            this._fm1Client.destroy();
-            this._fm1Client = null;
-        }
-        this._appSpread.destroy();
-        this._trash?.destroy();
-        this._trash = null;
-        Locations.unWrapFileManagerApp();
-        this._removables?.destroy();
-        this._removables = null;
+        // Each step runs even if a previous one failed, or the shell stays patched
+        [
+            () => this.emit('destroy'),
+            () => {
+                if (this._toggleLater) {
+                    Utils.laterRemove(this._toggleLater);
+                    delete this._toggleLater;
+                }
+            },
+            () => this._restoreDash(),
+            () => this._deleteDocks(),
+            () => this._revertPanelCorners(),
+            () => {
+                if (this._oldSelectorMargin)
+                    this.searchController.margin_bottom = this._oldSelectorMargin;
+            },
+            () => {
+                this._fm1Client?.destroy();
+                this._fm1Client = null;
+            },
+            () => this._appSpread?.destroy(),
+            () => {
+                this._trash?.destroy();
+                this._trash = null;
+            },
+            () => Locations.unWrapFileManagerApp(),
+            () => {
+                this._removables?.destroy();
+                this._removables = null;
+            },
+            () => this._remoteModel?.destroy(),
+            () => this._appIconsDecorator?.destroy(),
+            () => this._notificationsMonitor?.destroy(),
+            () => this._desktopIconsUsableArea?.destroy(),
+            () => this._strutsManager?.destroy(),
+        ].forEach(step => {
+            try {
+                step();
+            } catch (e) {
+                logError(e);
+            }
+        });
+
         this._iconTheme = null;
-        this._remoteModel?.destroy();
-        this._appIconsDecorator?.destroy();
-        this._notificationsMonitor.destroy();
         this._settings = null;
         this._appSwitcherSettings = null;
         this._windowTracker = null;
         this._oldDash = null;
-
-        this._desktopIconsUsableArea?.destroy();
         this._desktopIconsUsableArea = null;
-
-        this._strutsManager?.destroy();
         this._strutsManager = null;
-
         this._extension = null;
         DockManager._singleton = null;
     }

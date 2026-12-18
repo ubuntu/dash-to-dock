@@ -15,7 +15,12 @@ export default class DashToDockExtension extends Extension.Extension {
         // TODO: Remove this when upstream will disable extensions on shutdown
         // See: https://gitlab.gnome.org/GNOME/gnome-shell/-/merge_requests/4214
         this._shutdownID = global.connect('shutdown', () => this.disable());
-        dockManager = new DockManager(this);
+        try {
+            dockManager = new DockManager(this);
+        } catch (e) {
+            this.disable();
+            throw e;
+        }
     }
 
     _disableUbuntuDock() {
@@ -31,9 +36,11 @@ export default class DashToDockExtension extends Extension.Extension {
     }
 
     disable() {
-        global.disconnect(this._shutdownID);
+        if (this._shutdownID)
+            global.disconnect(this._shutdownID);
         delete this._shutdownID;
-        dockManager?.destroy();
+        // Not dockManager, as that is unset when the constructor failed
+        DockManager.getDefault()?.destroy();
         dockManager = null;
     }
 }
