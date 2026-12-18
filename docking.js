@@ -2156,7 +2156,14 @@ export class DockManager {
             delete this._toggleLater;
             this._restoreDash();
             this._deleteDocks();
-            this._createDocks();
+            try {
+                this._createDocks();
+            } catch (e) {
+                // Go back to the shell's own dash until the next attempt
+                logError(e);
+                this._restoreDash();
+                this._deleteDocks();
+            }
             this.emit('toggled');
         });
     }
