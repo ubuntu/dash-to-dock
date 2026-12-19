@@ -246,11 +246,14 @@ const DockSettings = GObject.registerClass({
         if (!this._monitors?.length || this._updatingSettings)
             return;
 
-        const preferredMonitor = this._monitors[combo.get_active()].connector;
+        const monitor = this._monitors[combo.get_active()];
+        if (!monitor)
+            return;
+        const preferredMonitor = monitor.connector;
 
         this._updatingSettings = true;
         this._settings.set_string('preferred-monitor-by-connector', preferredMonitor);
-        this._settings.set_int('preferred-monitor', -2);
+        this._settings.set_int('preferred-monitor', preferredMonitor === 'primary' ? -1 : -2);
         this._updatingSettings = false;
     }
 
@@ -372,8 +375,11 @@ const DockSettings = GObject.registerClass({
         const preferredMonitorByConnector = this._settings.get_string('preferred-monitor-by-connector');
         const dockMonitorCombo = this._builder.get_object('dock_monitor_combo');
 
-        this._monitors = [];
+        const updating = this._updatingSettings;
+        this._updatingSettings = true;
+        this._monitors = [{connector: 'primary'}];
         dockMonitorCombo.remove_all();
+        dockMonitorCombo.append_text(__('Follow the primary monitor'));
         let primaryIndex = -1;
 
         // Add connected monitors
@@ -401,8 +407,11 @@ const DockSettings = GObject.registerClass({
                 dockMonitorCombo.set_active(this._monitors.length - 1);
         }
 
-        if (dockMonitorCombo.get_active() < 0 && primaryIndex >= 0)
+        if (preferredMonitor === -1 || (preferredMonitor === -2 && preferredMonitorByConnector === 'primary'))
+            dockMonitorCombo.set_active(0);
+        else if (dockMonitorCombo.get_active() < 0 && primaryIndex >= 0)
             dockMonitorCombo.set_active(primaryIndex);
+        this._updatingSettings = updating;
     }
 
     _update_scroll_action_warning() {
