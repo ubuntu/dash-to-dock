@@ -5,6 +5,7 @@ import {
     GLib,
     Gio,
     GObject,
+    Graphene,
     Meta,
     Shell,
     St,
@@ -2706,29 +2707,52 @@ export class DockManager {
         this._vfuncInjections.addWithLabel(Labels.MAIN_DASH, Workspace.WorkspaceBackground.prototype,
             'allocate', function (box) {
                 /* eslint-disable no-invalid-this */
-                this.vfunc_allocate(box);
-
                 // This code has been submitted upstream via GNOME/gnome-shell!1892
                 // so can be removed when that gets merged (or bypassed on newer shell
                 // versions).
                 const monitor = Main.layoutManager.monitors[this._monitorIndex];
-                const [contentWidth, contentHeight] = this._bin.get_content_box().get_size();
                 const [mX1, mX2] = [monitor.x, monitor.x + monitor.width];
                 const [mY1, mY2] = [monitor.y, monitor.y + monitor.height];
                 const [wX1, wX2] = [this._workarea.x, this._workarea.x + this._workarea.width];
                 const [wY1, wY2] = [this._workarea.y, this._workarea.y + this._workarea.height];
-                const xScale = contentWidth / this._workarea.width;
-                const yScale = contentHeight / this._workarea.height;
                 const leftOffset = wX1 - mX1;
                 const topOffset = wY1 - mY1;
                 const rightOffset = mX2 - wX2;
                 const bottomOffset = mY2 - wY2;
 
+                // The work area excludes the dock, but the desktop wallpaper extends
+                // behind it. Reveal that part without moving the window previews.
+                // The workspace's own adjustment also reaches zero in the app grid.
+                const manager = DockManager.getDefault();
+                const {dockFixed, dockExtended} = DockManager.settings;
+                const state = manager.overviewControls._stateAdjustment.value;
+                let reveal = 0;
+                if (dockFixed && !dockExtended && bottomOffset > 0 &&
+                    state < OverviewControls.ControlsState.WINDOW_PICKER &&
+                    manager.getDockByMonitor(this._monitorIndex)?.position === St.Side.BOTTOM) {
+                    reveal = bottomOffset * (1 - Math.clamp(state, 0, 1));
+                    box = box.copy();
+                    box.y2 += reveal;
+                }
+                this.vfunc_allocate(box);
+
+                // Keep the rounded mask in wallpaper coordinates as the bin grows.
+                if (reveal || this._dockClipExtended) {
+                    const clip = new Graphene.Rect();
+                    clip.init(leftOffset, topOffset, this._workarea.width, this._workarea.height + reveal);
+                    this._bgManager.backgroundActor.content.set_rounded_clip_bounds(clip);
+                    this._dockClipExtended = reveal > 0;
+                }
+
+                const [contentWidth, contentHeight] = this._bin.get_content_box().get_size();
+                const xScale = contentWidth / this._workarea.width;
+                const yScale = contentHeight / (this._workarea.height + reveal);
+
                 const contentBox = new Clutter.ActorBox();
                 contentBox.set_origin(-leftOffset * xScale, -topOffset * yScale);
                 contentBox.set_size(
                     contentWidth + (leftOffset + rightOffset) * xScale,
-                    contentHeight + (topOffset + bottomOffset) * yScale);
+                    contentHeight + (topOffset + bottomOffset - reveal) * yScale);
 
                 this._backgroundGroup.allocate(contentBox);
                 /* eslint-enable no-invalid-this */
