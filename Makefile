@@ -8,7 +8,9 @@ BASE_MODULES = extension.js \
                $(NULL)
 
 EXTRA_MODULES = \
+                appIconResolver.js \
                 appSpread.js \
+                blurEffect.js \
                 dash.js \
                 docking.js \
                 appIcons.js \
@@ -20,6 +22,7 @@ EXTRA_MODULES = \
                 launcherAPI.js \
                 locations.js \
                 locationsWorker.js \
+                media.js \
                 notificationsMonitor.js \
                 windowPreview.js \
                 intellihide.js \
@@ -37,6 +40,10 @@ EXTRA_MEDIA = logo.svg \
               highlight_stacked_bg.svg \
               highlight_stacked_bg_h.svg \
               $(NULL)
+
+EXTRA_MEDIA_ICONS = icons/show-desktop.svg \
+                    icons/show-windows.svg \
+                    $(NULL)
 
 MSGSRC = $(wildcard po/*.po)
 ifeq ($(strip $(DESTDIR)),)
@@ -129,8 +136,9 @@ _build: all
 	cp $(BASE_MODULES) $(EXTRA_MODULES) _build
 	cp -a dependencies _build
 	cp stylesheet.css _build
-	mkdir -p _build/media
+	mkdir -p _build/media/icons
 	cd media ; cp $(EXTRA_MEDIA) ../_build/media/
+	cd media ; cp $(EXTRA_MEDIA_ICONS) ../_build/media/icons/
 	mkdir -p _build/schemas
 	cp schemas/*.gschema.xml _build/schemas/
 	mkdir -p _build/locale
