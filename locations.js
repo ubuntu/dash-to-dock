@@ -5,11 +5,12 @@ import {
     GioUnix,
     GLib,
     GObject,
+    Meta,
     Shell,
     St,
 } from './dependencies/gi.js';
 
-import {ShellMountOperation} from './dependencies/shell/ui.js';
+import {Main, ShellMountOperation} from './dependencies/shell/ui.js';
 
 import {
     Docking,
@@ -26,6 +27,7 @@ const {signals: Signals} = imports;
 
 const FALLBACK_REMOVABLE_MEDIA_ICON = 'drive-removable-media';
 const FALLBACK_TRASH_ICON = 'user-trash';
+const FALLBACK_DESKTOP_ICON = 'video-display';
 const FILE_MANAGER_DESKTOP_APP_ID = 'org.gnome.Nautilus.desktop';
 const ATTRIBUTE_METADATA_CUSTOM_ICON = 'metadata::custom-icon';
 const TRASH_URI = 'trash://';
@@ -47,6 +49,7 @@ const NautilusFileOperations2ProxyInterface =
 const Labels = Object.freeze({
     LOCATION_WINDOWS: Symbol('location-windows'),
     WINDOWS_CHANGED: Symbol('windows-changed'),
+    DESKTOP_STATE: Symbol('desktop-state'),
 });
 
 const GJS_SUPPORTS_FILE_IFACE_PROMISES = imports.system.version >= 17101;
@@ -735,6 +738,225 @@ class MountableVolumeAppInfo extends LocationAppInfo {
     }
 });
 
+/**
+ * Minimize all windows on the current workspace.
+ */
+export function minimizeAllWindows() {
+    const activeWorkspace = global.workspace_manager.get_active_workspace();
+    global.display.get_tab_list(Meta.TabList.NORMAL, activeWorkspace)
+        .forEach(window => window.minimize());
+}
+
+/**
+ * Build the icon for the current Show Desktop launcher state.
+ *
+ * @param {boolean} restoring
+ * @returns {Gio.Icon}
+ */
+function getDesktopLauncherIcon(restoring) {
+    const iconName = restoring ? 'show-windows' : 'show-desktop';
+
+    try {
+        if (Docking.DockManager.iconTheme?.has_icon(iconName))
+            return Gio.ThemedIcon.new(iconName);
+    } catch {
+        // The dock manager may not be initialized yet.
+    }
+
+    try {
+        const extensionPath = Docking.DockManager.extension?.path;
+        if (extensionPath) {
+            const iconPath = GLib.build_filenamev([
+                extensionPath, 'media', 'icons', `${iconName}.svg`,
+            ]);
+            if (GLib.file_test(iconPath, GLib.FileTest.IS_REGULAR))
+                return Gio.FileIcon.new(Gio.File.new_for_path(iconPath));
+        }
+    } catch {
+        // Fall back to a themed icon if the extension path is unavailable.
+    }
+
+    return Gio.ThemedIcon.new(restoring
+        ? 'preferences-system-windows'
+        : FALLBACK_DESKTOP_ICON);
+}
+
+const DesktopAppInfo = GObject.registerClass({
+    Implements: [Gio.AppInfo],
+}, class DesktopAppInfo extends LocationAppInfo {
+    _init(cancellable = null) {
+        super._init({
+            name: __('Show Desktop'),
+            icon: getDesktopLauncherIcon(false),
+            cancellable,
+        });
+
+        this._hiddenWindows = null;
+        this._focusedWindow = null;
+        this._signalHandlers = new Utils.GlobalSignalsHandler();
+    }
+
+    destroy() {
+        this._signalHandlers?.removeWithLabel(Labels.DESKTOP_STATE);
+        this._signalHandlers?.destroy();
+        this._hiddenWindows = null;
+        this._focusedWindow = null;
+        delete this._signalHandlers;
+
+        super.destroy();
+    }
+
+    vfunc_dup() {
+        return new DesktopAppInfo(this.cancellable);
+    }
+
+    vfunc_get_id() {
+        return 'desktop-launcher';
+    }
+
+    vfunc_launch(_files, _context) {
+        this.toggleWindows();
+        return true;
+    }
+
+    _setDesktopShown(desktopShown) {
+        const name = desktopShown ? __('Restore Windows') : __('Show Desktop');
+        const icon = getDesktopLauncherIcon(desktopShown);
+
+        if (this.name !== name)
+            this.name = name;
+
+        if (!this.icon || !this.icon.equal(icon))
+            this.icon = icon;
+    }
+
+    _clearDesktopState() {
+        if (!this._hiddenWindows)
+            return;
+
+        this._signalHandlers.removeWithLabel(Labels.DESKTOP_STATE);
+        this._hiddenWindows = null;
+        this._focusedWindow = null;
+        this._setDesktopShown(false);
+    }
+
+    _onHiddenWindowMinimized(window, record) {
+        if (!this._hiddenWindows)
+            return;
+
+        if (!record.wasMinimized && !window.minimized)
+            this._clearDesktopState();
+    }
+
+    _onHiddenWindowUnmanaged(window) {
+        if (!this._hiddenWindows)
+            return;
+
+        this._hiddenWindows = this._hiddenWindows.filter(record =>
+            record.window !== window);
+
+        if (!this._hiddenWindows.length)
+            this._clearDesktopState();
+    }
+
+    _onWindowCreated(_display, window) {
+        if (!this._hiddenWindows)
+            return;
+
+        const type = window.get_window_type();
+        if (type === Meta.WindowType.NORMAL ||
+            type === Meta.WindowType.DIALOG ||
+            type === Meta.WindowType.MODAL_DIALOG)
+            this._clearDesktopState();
+    }
+
+    _connectDesktopStateSignals() {
+        const label = Labels.DESKTOP_STATE;
+
+        this._signalHandlers.addWithLabel(label,
+            global.display, 'window-created',
+            (_display, window) => this._onWindowCreated(_display, window));
+        this._signalHandlers.addWithLabel(label,
+            global.workspaceManager, 'workspace-switched',
+            () => this._clearDesktopState());
+
+        for (const record of this._hiddenWindows) {
+            const {window} = record;
+            this._signalHandlers.addWithLabel(label,
+                window, 'notify::minimized',
+                () => this._onHiddenWindowMinimized(window, record));
+            this._signalHandlers.addWithLabel(label,
+                window, 'unmanaged',
+                () => this._onHiddenWindowUnmanaged(window));
+        }
+    }
+
+    _hideWindows() {
+        const activeWorkspace = global.workspace_manager.get_active_workspace();
+        const windows = global.display.get_tab_list(Meta.TabList.NORMAL, activeWorkspace);
+        const records = [];
+        let visibleWindows = 0;
+
+        for (const window of windows) {
+            const wasMinimized = window.minimized;
+            records.push({window, wasMinimized});
+            if (!wasMinimized)
+                visibleWindows++;
+        }
+
+        if (!visibleWindows)
+            return;
+
+        const focusedWindow = global.display.focus_window;
+        const focusedRecord = records.find(({window, wasMinimized}) =>
+            window === focusedWindow && !wasMinimized);
+
+        for (const {window, wasMinimized} of records) {
+            if (!wasMinimized)
+                window.minimize();
+        }
+
+        this._hiddenWindows = records;
+        this._focusedWindow = focusedRecord?.window ?? null;
+        this._connectDesktopStateSignals();
+        this._setDesktopShown(true);
+    }
+
+    _isWindowAlive(window) {
+        try {
+            return !!window.get_compositor_private();
+        } catch {
+            return false;
+        }
+    }
+
+    _restoreWindows() {
+        if (!this._hiddenWindows)
+            return;
+
+        const records = this._hiddenWindows;
+        const focusedWindow = this._focusedWindow;
+
+        this._clearDesktopState();
+
+        for (const {window, wasMinimized} of records) {
+            if (!wasMinimized && this._isWindowAlive(window) && window.minimized)
+                window.unminimize();
+        }
+
+        if (focusedWindow && this._isWindowAlive(focusedWindow) &&
+            !focusedWindow.minimized)
+            Main.activateWindow(focusedWindow);
+    }
+
+    toggleWindows() {
+        if (this._hiddenWindows)
+            this._restoreWindows();
+        else
+            this._hideWindows();
+    }
+});
+
 const TrashAppInfo = GObject.registerClass({
     Implements: [Gio.AppInfo],
     Properties: {
@@ -1119,6 +1341,7 @@ function makeLocationApp(params) {
     shellApp._setDtdData({
         location: () => shellApp.appInfo.location,
         isTrash: shellApp.appInfo instanceof TrashAppInfo,
+        isDesktop: shellApp.appInfo instanceof DesktopAppInfo,
     }, {getter: true, enumerable: true});
 
     shellApp._mi('toString', defaultToString =>
@@ -1131,6 +1354,15 @@ function makeLocationApp(params) {
 
     shellApp._mi('launch_action', (_om, actionName, ...args) =>
         shellApp.appInfo.launchAction(actionName, ...args));
+
+    if (shellApp.appInfo instanceof DesktopAppInfo) {
+        const activateDesktop = () => {
+            shellApp.appInfo.toggleWindows();
+            return true;
+        };
+        shellApp._mi('activate_full', activateDesktop);
+        shellApp._mi('activate', activateDesktop);
+    }
 
     shellApp._mi('create_icon_texture', (_om, iconSize) => new St.Icon({
         iconSize,
@@ -1217,6 +1449,9 @@ function makeLocationApp(params) {
         },
 
         _updateWindows() {
+            if (!fm1Client)
+                return;
+
             const windows = fm1Client.getWindows(this.location?.get_uri()).sort(
                 Utils.shellWindowsCompare);
             const {windowsChanged} = this._setWindows(windows);
@@ -1234,8 +1469,10 @@ function makeLocationApp(params) {
         },
     }, {readOnly: false});
 
-    shellApp._signalConnections.add(fm1Client, 'windows-changed', () =>
-        shellApp._updateWindows());
+    if (fm1Client) {
+        shellApp._signalConnections.add(fm1Client, 'windows-changed', () =>
+            shellApp._updateWindows());
+    }
     shellApp._signalConnections.add(shellApp.appInfo, 'notify::icon', () =>
         shellApp.notify('icon'));
     shellApp._signalConnections.add(global.workspaceManager,
@@ -1347,6 +1584,31 @@ export class Trash {
     getApp() {
         this._ensureApp();
         return this._trashApp;
+    }
+}
+
+/**
+ * This class maintains a Shell.App representation for the Show Desktop launcher.
+ */
+export class Desktop {
+    destroy() {
+        this._desktopApp?.destroy();
+        this._desktopApp = null;
+    }
+
+    _ensureApp() {
+        if (this._desktopApp)
+            return;
+
+        this._desktopApp = makeLocationApp({
+            appInfo: new DesktopAppInfo(new Gio.Cancellable()),
+            fallbackIconName: FALLBACK_DESKTOP_ICON,
+        });
+    }
+
+    getApp() {
+        this._ensureApp();
+        return this._desktopApp;
     }
 }
 
