@@ -384,14 +384,6 @@ msgstr "Mostrar janelas urgentes apesar do espaço de trabalho atual"
 msgid "Isolate monitors"
 msgstr "Isolar monitores"
 
-#: Settings.ui.h:44
-msgid "Show open windows previews"
-msgstr "Mostrar pré-visualizações de janelas abertas"
-
-#: Settings.ui.h:45
-msgid "Show open windows' previews"
-msgstr "Mostrar pré-visualizações de janelas abertas"
-
 #: Settings.ui.h:46
 msgid "Keep the focused application always visible in the dash"
 msgstr "Manter o aplicativo em foco sempre visível no dock"
@@ -508,9 +500,9 @@ msgstr ""
 msgid "Wiggle urgent applications"
 msgstr "Balançar aplicativos urgentes"
 
-#: Settings.ui.h:68
-msgid "Hide application tooltip"
-msgstr "Ocultar dica do aplicativo"
+#: Settings.ui
+msgid "Show nothing"
+msgstr "Não mostrar nada"
 
 #: Settings.ui.h:69
 msgid "Show icons emblems"
@@ -754,3 +746,91 @@ msgstr "Limiar de pressão"
 #: Settings.ui.h:122
 msgid "Show dock for urgent notifications"
 msgstr "Mostrar o dock para notificações urgentes"
+
+#: Settings.ui
+msgid "Hover behavior"
+msgstr "Comportamento ao passar o mouse"
+
+#: Settings.ui
+msgid "Choose what to show when hovering an application icon."
+msgstr "Escolha o que mostrar ao passar o mouse sobre o ícone de um aplicativo."
+
+#: Settings.ui
+msgid "Show preview as well"
+msgstr "Mostrar também pré-visualização"
+
+#: Settings.ui
+msgid "Show only application tooltip"
+msgstr "Mostrar somente dica do aplicativo"
+
+#: Settings.ui locations.js
+msgid "Show Desktop"
+msgstr "Exibir Desktop"
+
+#: locations.js
+msgid "Restore Windows"
+msgstr "Retornar janelas"
+
+#: media.js
+msgid "Media player"
+msgstr "Reprodutor de mídia"
+
+#: media.js
+msgid "Unknown title"
+msgstr "Título desconhecido"
+
+#: media.js
+msgid "Previous"
+msgstr "Anterior"
+
+#: media.js
+msgid "Pause"
+msgstr "Pausar"
+
+#: media.js
+msgid "Play"
+msgstr "Reproduzir"
+
+#: media.js
+msgid "Next"
+msgstr "Próxima"
+
+#: media.js
+msgid "Seek"
+msgstr "Buscar posição"
+
+#: Settings.ui
+msgid "Media player launcher"
+msgstr "Lançador de mídia"
+
+#: Settings.ui
+msgid "Choose whether the media player launcher is shown as a square, a circle, or disabled."
+msgstr "Escolha se o lançador de mídia será exibido como quadrado, redondo ou desabilitado."
+
+#: Settings.ui
+msgid "Show square"
+msgstr "Mostrar quadrado"
+
+#: Settings.ui
+msgid "Show round"
+msgstr "Mostrar redondo"
+
+#: Settings.ui
+msgid "Disable"
+msgstr "Desabilitar"
+
+#: Settings.ui
+msgid "Ignore video players"
+msgstr "Ignorar players de vídeo"
+
+#: Settings.ui
+msgid "Ignore browsers"
+msgstr "Ignorar navegadores"
+
+#: Settings.ui
+msgid "Blur effect (GNOME 51 and later)"
+msgstr "Efeito Blur (GNOME 51 em diante)"
+
+#: Settings.ui
+msgid "Blur the content behind the dock, dock buttons, window previews and popups. Available from GNOME Shell 51 onwards."
+msgstr "Desfoca o conteúdo atrás da dock, botões da dock, pré-visualizações de janelas e popups. Disponível a partir do GNOME Shell 51."

@@ -990,7 +990,7 @@
 
                                 <layout>
                                   <property name="column">0</property>
-                                  <property name="row">2</property>
+                                  <property name="row">1</property>
                                   <property name="column-span">2</property>
                                 </layout>
                               </object>
@@ -1003,7 +1003,7 @@
 
                                 <layout>
                                   <property name="column">0</property>
-                                  <property name="row">3</property>
+                                  <property name="row">2</property>
                                   <property name="column-span">2</property>
                                 </layout>
                               </object>
@@ -1016,18 +1016,7 @@
 
                                 <layout>
                                   <property name="column">0</property>
-                                  <property name="row">4</property>
-                                  <property name="column-span">2</property>
-                                </layout>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkCheckButton" id="windows_preview_button">
-                                <property name="margin_top">3</property>
-                                <property name="label" translatable="yes">Show open windows' previews</property>
-                                <layout>
-                                  <property name="column">0</property>
-                                  <property name="row">1</property>
+                                  <property name="row">3</property>
                                   <property name="column-span">2</property>
                                 </layout>
                               </object>
@@ -1221,6 +1210,179 @@
                       </object>
                     </child>
                     <child>
+                      <object class="GtkListBoxRow" id="show_desktop_row">
+                        <property name="child">
+                          <object class="GtkGrid">
+                            <property name="can_focus">0</property>
+                            <property name="margin_start">12</property>
+                            <property name="margin_end">12</property>
+                            <property name="margin_top">12</property>
+                            <property name="margin_bottom">12</property>
+                            <property name="column_spacing">32</property>
+                            <child>
+                              <object class="GtkSwitch" id="show_desktop_switch">
+                                <property name="halign">end</property>
+                                <property name="valign">center</property>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="can_focus">0</property>
+                                <property name="hexpand">1</property>
+                                <property name="halign">start</property>
+                                <property name="label" translatable="yes">Show Desktop</property>
+
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkListBoxRow" id="media_player_display_row">
+                        <property name="child">
+                          <object class="GtkGrid">
+                            <property name="can_focus">0</property>
+                            <property name="margin_start">12</property>
+                            <property name="margin_end">12</property>
+                            <property name="margin_top">12</property>
+                            <property name="margin_bottom">12</property>
+                            <property name="column_spacing">32</property>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="can_focus">0</property>
+                                <property name="hexpand">1</property>
+                                <property name="halign">start</property>
+                                <property name="label" translatable="yes">Media player launcher</property>
+
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="can_focus">0</property>
+                                <property name="hexpand">1</property>
+                                <property name="halign">start</property>
+                                <property name="label" translatable="yes">Choose whether the media player launcher is shown as a square, a circle, or disabled.</property>
+                                <property name="wrap">1</property>
+                                <property name="xalign">0</property>
+                                <property name="max_width_chars">40</property>
+
+                                <style>
+                                  <class name="dim-label"/>
+                                </style>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">1</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkComboBoxText" id="media_player_display_combo">
+                                <property name="can_focus">0</property>
+                                <property name="valign">center</property>
+                                <items>
+                                  <item translatable="yes">Show square</item>
+                                  <item translatable="yes">Show round</item>
+                                  <item translatable="yes">Disable</item>
+                                </items>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">0</property>
+                                  <property name="row-span">2</property>
+                                </layout>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkListBoxRow" id="media_player_ignore_video_row">
+                        <property name="child">
+                          <object class="GtkGrid">
+                            <property name="can_focus">0</property>
+                            <property name="margin_start">12</property>
+                            <property name="margin_end">12</property>
+                            <property name="margin_top">12</property>
+                            <property name="margin_bottom">12</property>
+                            <property name="column_spacing">32</property>
+                            <child>
+                              <object class="GtkSwitch" id="media_player_ignore_video_switch">
+                                <property name="halign">end</property>
+                                <property name="valign">center</property>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="can_focus">0</property>
+                                <property name="hexpand">1</property>
+                                <property name="halign">start</property>
+                                <property name="label" translatable="yes">Ignore video players</property>
+
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkListBoxRow" id="media_player_ignore_browser_row">
+                        <property name="child">
+                          <object class="GtkGrid">
+                            <property name="can_focus">0</property>
+                            <property name="margin_start">12</property>
+                            <property name="margin_end">12</property>
+                            <property name="margin_top">12</property>
+                            <property name="margin_bottom">12</property>
+                            <property name="column_spacing">32</property>
+                            <child>
+                              <object class="GtkSwitch" id="media_player_ignore_browser_switch">
+                                <property name="halign">end</property>
+                                <property name="valign">center</property>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="can_focus">0</property>
+                                <property name="hexpand">1</property>
+                                <property name="halign">start</property>
+                                <property name="label" translatable="yes">Ignore browsers</property>
+
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
                       <object class="GtkListBoxRow" id="listboxrow19">
                         <property name="child">
                           <object class="GtkGrid" id="shrink_dash5">
@@ -1358,7 +1520,7 @@
                       </object>
                     </child>
                     <child>
-                      <object class="GtkListBoxRow" id="hide_tooltip_row">
+                      <object class="GtkListBoxRow" id="hover_action_row">
                         <property name="child">
                           <object class="GtkGrid">
                             <property name="can_focus">0</property>
@@ -1368,11 +1530,14 @@
                             <property name="margin_bottom">12</property>
                             <property name="column_spacing">32</property>
                             <child>
-                              <object class="GtkSwitch" id="hide_tooltip_switch">
-                                <property name="halign">end</property>
-                                <property name="valign">center</property>
+                              <object class="GtkLabel">
+                                <property name="can_focus">0</property>
+                                <property name="hexpand">1</property>
+                                <property name="halign">start</property>
+                                <property name="label" translatable="yes">Hover behavior</property>
+
                                 <layout>
-                                  <property name="column">1</property>
+                                  <property name="column">0</property>
                                   <property name="row">0</property>
                                 </layout>
                               </object>
@@ -1382,11 +1547,33 @@
                                 <property name="can_focus">0</property>
                                 <property name="hexpand">1</property>
                                 <property name="halign">start</property>
-                                <property name="label" translatable="yes">Hide application tooltip</property>
+                                <property name="label" translatable="yes">Choose what to show when hovering an application icon.</property>
+                                <property name="wrap">1</property>
+                                <property name="xalign">0</property>
+                                <property name="max_width_chars">40</property>
 
+                                <style>
+                                  <class name="dim-label"/>
+                                </style>
                                 <layout>
                                   <property name="column">0</property>
+                                  <property name="row">1</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkComboBoxText" id="hover_action_combo">
+                                <property name="can_focus">0</property>
+                                <property name="valign">center</property>
+                                <items>
+                                  <item translatable="yes">Show preview as well</item>
+                                  <item translatable="yes">Show only application tooltip</item>
+                                  <item translatable="yes">Show nothing</item>
+                                </items>
+                                <layout>
+                                  <property name="column">1</property>
                                   <property name="row">0</property>
+                                  <property name="row-span">2</property>
                                 </layout>
                               </object>
                             </child>
@@ -2284,6 +2471,62 @@
                                         <signal name="value-changed" handler="custom_opacity_scale_value_changed_cb" />
                                       </object>
                                     </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkListBoxRow" id="blur_effect_row">
+                            <property name="child">
+                              <object class="GtkGrid" id="blur_effect_grid">
+                                <property name="can_focus">0</property>
+                                <property name="margin_start">12</property>
+                                <property name="margin_end">12</property>
+                                <property name="margin_top">12</property>
+                                <property name="margin_bottom">12</property>
+                                <property name="column_spacing">32</property>
+                                <child>
+                                  <object class="GtkLabel" id="blur_effect_description">
+                                    <property name="can_focus">0</property>
+                                    <property name="hexpand">1</property>
+                                    <property name="halign">start</property>
+                                    <property name="label" translatable="yes">Blur the content behind the dock, dock buttons, window previews and popups. Available from GNOME Shell 51 onwards.</property>
+                                    <property name="wrap">1</property>
+                                    <property name="xalign">0</property>
+
+                                    <style>
+                                      <class name="dim-label"/>
+                                    </style>
+                                    <layout>
+                                      <property name="column">0</property>
+                                      <property name="row">1</property>
+                                    </layout>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="blur_effect_label">
+                                    <property name="can_focus">0</property>
+                                    <property name="hexpand">1</property>
+                                    <property name="halign">start</property>
+                                    <property name="label" translatable="yes">Blur effect (GNOME 51 and later)</property>
+
+                                    <layout>
+                                      <property name="column">0</property>
+                                      <property name="row">0</property>
+                                    </layout>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkSwitch" id="blur_effect_switch">
+                                    <property name="halign">end</property>
+                                    <property name="valign">center</property>
+                                    <layout>
+                                      <property name="column">1</property>
+                                      <property name="row">0</property>
+                                      <property name="row-span">2</property>
+                                    </layout>
                                   </object>
                                 </child>
                               </object>
