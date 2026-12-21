@@ -687,10 +687,6 @@ const DockSettings = GObject.registerClass({
             this._builder.get_object('application_button_monitor_isolation_button'),
             'active',
             Gio.SettingsBindFlags.DEFAULT);
-        this._settings.bind('show-windows-preview',
-            this._builder.get_object('windows_preview_button'),
-            'active',
-            Gio.SettingsBindFlags.DEFAULT);
         this._settings.bind('multi-monitor',
             this._builder.get_object('multi_monitor_button'),
             'active',
@@ -701,6 +697,26 @@ const DockSettings = GObject.registerClass({
             Gio.SettingsBindFlags.DEFAULT);
         this._settings.bind('show-trash',
             this._builder.get_object('show_trash_switch'),
+            'active',
+            Gio.SettingsBindFlags.DEFAULT);
+        this._settings.bind('show-desktop',
+            this._builder.get_object('show_desktop_switch'),
+            'active',
+            Gio.SettingsBindFlags.DEFAULT);
+        const mediaPlayerDisplayCombo = this._builder.get_object(
+            'media_player_display_combo');
+        mediaPlayerDisplayCombo.set_active(
+            this._settings.get_enum('media-player-display'));
+        mediaPlayerDisplayCombo.connect('changed', widget => {
+            this._settings.set_enum(
+                'media-player-display', widget.get_active());
+        });
+        this._settings.bind('media-player-ignore-video',
+            this._builder.get_object('media_player_ignore_video_switch'),
+            'active',
+            Gio.SettingsBindFlags.DEFAULT);
+        this._settings.bind('media-player-ignore-browser',
+            this._builder.get_object('media_player_ignore_browser_switch'),
             'active',
             Gio.SettingsBindFlags.DEFAULT);
         this._settings.bind('show-mounts',
@@ -731,10 +747,11 @@ const DockSettings = GObject.registerClass({
             this._builder.get_object('wiggle_urgent_applications_switch'),
             'active',
             Gio.SettingsBindFlags.DEFAULT);
-        this._settings.bind('hide-tooltip',
-            this._builder.get_object('hide_tooltip_switch'),
-            'active',
-            Gio.SettingsBindFlags.DEFAULT);
+        const hoverActionCombo = this._builder.get_object('hover_action_combo');
+        hoverActionCombo.set_active(this._settings.get_enum('hover-action'));
+        hoverActionCombo.connect('changed', widget => {
+            this._settings.set_enum('hover-action', widget.get_active());
+        });
         this._settings.bind('show-icons-emblems',
             this._builder.get_object('show_icons_emblems_switch'),
             'active',
@@ -1063,6 +1080,11 @@ const DockSettings = GObject.registerClass({
 
             this._settings.set_string('background-color', css);
         });
+
+        this._settings.bind('blur-effect',
+            this._builder.get_object('blur_effect_switch'),
+            'active',
+            Gio.SettingsBindFlags.DEFAULT);
 
         // Opacity
         this._builder.get_object('customize_opacity_combo').set_active_id(

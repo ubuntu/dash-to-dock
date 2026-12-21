@@ -19,6 +19,16 @@
     <value value='1' nick='cycle-windows'/>
     <value value='2' nick='switch-workspace'/>
   </enum>
+  <enum id='org.gnome.shell.extensions.dash-to-dock.hoverAction'>
+    <value value='0' nick='show-preview'/>
+    <value value='1' nick='show-tooltip'/>
+    <value value='2' nick='hide-tooltip'/>
+  </enum>
+  <enum id='org.gnome.shell.extensions.dash-to-dock.mediaPlayerDisplay'>
+    <value value='0' nick='square'/>
+    <value value='1' nick='round'/>
+    <value value='2' nick='disabled'/>
+  </enum>
   <!-- this is mean to Match StSide. LEFT and RIGHT actual position in reversed in
        rtl languages -->
   <enum id='org.gnome.shell.extensions.dash-to-dock.position'>
@@ -120,6 +130,11 @@
       <default>0.8</default>
       <summary>Opacity of the dash background</summary>
       <description>Sets the opacity of the dash background  when in autohide mode.</description>
+    </key>
+    <key type="b" name="blur-effect">
+      <default>false</default>
+      <summary>Enable the blur effect</summary>
+      <description>Blurs the content behind the dock, dock buttons, window previews and popups. Available from GNOME Shell 51 onwards.</description>
     </key>
     <key type="b" name="manualhide">
       <default>false</default>
@@ -241,11 +256,6 @@
       <summary>Scroll to focused application</summary>
       <description>Ensure that the focused application icon is always visible in the dash</description>
     </key>
-    <key type="b" name="show-windows-preview">
-      <default>true</default>
-      <summary>Show preview of the open windows</summary>
-      <description>Replace open windows list with windows previews</description>
-    </key>
     <key type="b" name="default-windows-preview-to-open">
       <default>false</default>
       <summary>Open windows preview by default</summary>
@@ -260,6 +270,26 @@
       <default>true</default>
       <summary>Show trash can</summary>
       <description>Show or hide the trash can icon in the dash</description>
+    </key>
+    <key type="b" name="show-desktop">
+      <default>false</default>
+      <summary>Show desktop launcher</summary>
+      <description>Show a launcher that minimizes all windows when clicked</description>
+    </key>
+    <key name="media-player-display" enum="org.gnome.shell.extensions.dash-to-dock.mediaPlayerDisplay">
+      <default>'square'</default>
+      <summary>Media player launcher display</summary>
+      <description>Choose whether the media player launcher is shown as a rounded square, a circle, or disabled.</description>
+    </key>
+    <key type="b" name="media-player-ignore-video">
+      <default>true</default>
+      <summary>Ignore video players</summary>
+      <description>Do not show the media player launcher for video players.</description>
+    </key>
+    <key type="b" name="media-player-ignore-browser">
+      <default>true</default>
+      <summary>Ignore browsers</summary>
+      <description>Do not show the media player launcher for web browsers.</description>
     </key>
     <key type="b" name="show-mounts">
       <default>true</default>
@@ -620,10 +650,10 @@
       <summary>Enable glossy effect</summary>
       <description>Toggle the glossy effect of the unity7 backlit feature.</description>
     </key>
-    <key name="hide-tooltip" type="b">
-      <default>false</default>
-      <summary>Hide application tooltip</summary>
-      <description>Hide tooltip when hovering application in the dash.</description>
+    <key name="hover-action" enum="org.gnome.shell.extensions.dash-to-dock.hoverAction">
+      <default>'show-preview'</default>
+      <summary>Application hover behavior</summary>
+      <description>Choose whether hovering an application in the dash shows window previews, shows the application tooltip, or hides the tooltip.</description>
     </key>
     <key name="show-icons-emblems" type="b">
       <default>true</default>
