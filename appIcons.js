@@ -37,6 +37,7 @@ import {
 } from './imports.js';
 
 import {Extension} from './dependencies/shell/extensions/extension.js';
+import * as AppIconResolver from './appIconResolver.js';
 
 // Use __ () and N__() for the extension gettext domain, and reuse
 // the shell domain with the default _() and N_()
@@ -70,6 +71,15 @@ const scrollAction = Object.freeze({
     CYCLE_WINDOWS: 1,
     SWITCH_WORKSPACE: 2,
 });
+
+const hoverAction = Object.freeze({
+    SHOW_PREVIEW: 0,
+    SHOW_TOOLTIP: 1,
+    HIDE_TOOLTIP: 2,
+});
+
+const HOVER_PREVIEW_SHOW_DELAY = 300;
+const HOVER_PREVIEW_HIDE_DELAY = 300;
 
 // module "Dash" did not export DASH_ITEM_LABEL_SHOW_TIME, so let's define it.
 const DASH_ITEM_LABEL_SHOW_TIME = Dash.DASH_ITEM_LABEL_SHOW_TIME ?? 150;
@@ -128,6 +138,14 @@ export const DockAbstractAppIcon = GObject.registerClass({
         this.iconAnimator = iconAnimator;
         this._indicator = new AppIconIndicators.AppIconIndicator(this);
         this._urgentWindows = new Set();
+        this._resolvedIconKey = null;
+
+        if (!(this.app?.appInfo instanceof Locations.LocationAppInfo)) {
+            this._signalsHandler.add(this.app, 'windows-changed',
+                () => this._refreshResolvedIcon());
+            this._signalsHandler.add(this.app, 'notify::icon',
+                () => this._refreshResolvedIcon());
+        }
 
         // Monitor windows-changes instead of app state.
         // Keep using the same Id and function callback (that is extended)
@@ -241,6 +259,25 @@ export const DockAbstractAppIcon = GObject.registerClass({
 
         this._previewMenuManager = null;
         this._previewMenu = null;
+        this._previewOpenedByHover = false;
+        this._hoverPreviewShowTimeoutId = 0;
+        this._hoverPreviewHideTimeoutId = 0;
+
+        this._signalsHandler.add(this, 'notify::hover',
+            () => this._onHoverChanged());
+        this._signalsHandler.add(Docking.DockManager.settings,
+            'changed::hover-action', () => this._onHoverActionChanged());
+
+        // A missed button release (for example because a modal menu grabbed
+        // the pointer) can leave the draggable armed. Clear that stale state
+        // as soon as the pointer moves without any button pressed, before the
+        // draggable gets a chance to start a drag.
+        this._signalsHandler.add(this, 'captured-event', (_actor, event) => {
+            if (event.type() === Clutter.EventType.MOTION &&
+                !this._isPointerButtonPressed())
+                this._releaseDraggable();
+            return Clutter.EVENT_PROPAGATE;
+        });
 
         // This requires GNOME 49
         if (Clutter.ClickGesture) {
@@ -260,10 +297,44 @@ export const DockAbstractAppIcon = GObject.registerClass({
     _onDestroy() {
         super._onDestroy();
 
+        this._cancelHoverPreviewShow();
+        this._cancelHoverPreviewHide();
+
         delete this._menu;
 
         this._doubleClickGesture?.cancel();
         delete this._doubleClickGesture;
+    }
+
+    _createIcon(iconSize) {
+        if (!(this.app?.appInfo instanceof Locations.LocationAppInfo)) {
+            const resolvedIcon = AppIconResolver.resolveAppIcon(this.app);
+            this._resolvedIconKey = resolvedIcon?.key ?? null;
+
+            if (resolvedIcon?.gicon) {
+                return new St.Icon({
+                    iconSize,
+                    gicon: resolvedIcon.gicon,
+                    fallbackIconName: resolvedIcon.fallbackIconName ??
+                        'application-x-executable',
+                });
+            }
+        }
+
+        return super._createIcon(iconSize);
+    }
+
+    _refreshResolvedIcon() {
+        if (this.app?.appInfo instanceof Locations.LocationAppInfo)
+            return;
+
+        const resolvedIcon = AppIconResolver.resolveAppIcon(this.app, true);
+        const key = resolvedIcon?.key ?? null;
+        if (key === this._resolvedIconKey)
+            return;
+
+        this._resolvedIconKey = key;
+        this.icon?.update();
     }
 
     get iconContainer() {
@@ -464,6 +535,8 @@ export const DockAbstractAppIcon = GObject.registerClass({
     }
 
     popupMenu() {
+        this._cancelHoverPreviewShow();
+        this._closeHoverPreview();
         this._removeMenuTimeout?.();
         this.fake_release();
         this._draggable.fakeRelease?.();
@@ -530,6 +603,12 @@ export const DockAbstractAppIcon = GObject.registerClass({
     }
 
     _activate({button, modifiers, clickCount = 1}) {
+        if (this.app.isDesktop) {
+            this.app.activate();
+            Main.overview.hide();
+            return;
+        }
+
         // Only consider SHIFT and CONTROL as modifiers (exclude SUPER, CAPS-LOCK, etc.)
         modifiers &= Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK;
 
@@ -754,11 +833,162 @@ export const DockAbstractAppIcon = GObject.registerClass({
     }
 
     shouldShowTooltip() {
-        return super.shouldShowTooltip() && !this._previewMenu?.isOpen &&
-            !Docking.DockManager.settings.hideTooltip;
+        const {hoverAction: action} = Docking.DockManager.settings;
+
+        if (action === hoverAction.HIDE_TOOLTIP)
+            return false;
+
+        if (action === hoverAction.SHOW_PREVIEW &&
+            this.getInterestingWindows().length > 0)
+            return false;
+
+        return super.shouldShowTooltip() && !this._previewMenu?.isOpen;
     }
 
-    _windowPreviews() {
+    _onHoverChanged() {
+        if (this.hover) {
+            this._cancelHoverPreviewHide();
+            this._queueHoverPreview();
+        } else {
+            this._cancelHoverPreviewShow();
+            this._scheduleHoverPreviewHide();
+        }
+    }
+
+    _onHoverActionChanged() {
+        this._cancelHoverPreviewShow();
+
+        if (Docking.DockManager.settings.hoverAction !== hoverAction.SHOW_PREVIEW) {
+            this._cancelHoverPreviewHide();
+            this._closeHoverPreview();
+        } else if (this.hover) {
+            this._queueHoverPreview();
+        }
+
+        this.emit('sync-tooltip');
+    }
+
+    _queueHoverPreview() {
+        if (this._hoverPreviewShowTimeoutId || this._previewMenu?.isOpen ||
+            Docking.DockManager.settings.hoverAction !== hoverAction.SHOW_PREVIEW)
+            return;
+
+        this._hoverPreviewShowTimeoutId = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, HOVER_PREVIEW_SHOW_DELAY, () => {
+                this._hoverPreviewShowTimeoutId = 0;
+
+                if (!this.hover || this._menu?.isOpen ||
+                    this._isPointerButtonPressed() ||
+                    this._draggable?._dragActor ||
+                    Docking.DockManager.settings.hoverAction !== hoverAction.SHOW_PREVIEW ||
+                    this.getInterestingWindows().length === 0)
+                    return GLib.SOURCE_REMOVE;
+
+                this._openHoverPreviews();
+                return GLib.SOURCE_REMOVE;
+            });
+        GLib.Source.set_name_by_id(this._hoverPreviewShowTimeoutId,
+            '[dash-to-dock] hover preview show');
+    }
+
+    _isPointerButtonPressed() {
+        const [, , state] = global.get_pointer();
+        return (state & (Clutter.ModifierType.BUTTON1_MASK |
+            Clutter.ModifierType.BUTTON2_MASK |
+            Clutter.ModifierType.BUTTON3_MASK)) !== 0;
+    }
+
+    _releaseDraggable() {
+        this._draggable?.fakeRelease?.();
+    }
+
+    _openHoverPreviews() {
+        if (!this.get_stage() || !this.mapped ||
+            this._isPointerButtonPressed() || this._draggable?._dragActor)
+            return;
+
+        this._windowPreviews(true);
+
+        if (!this._previewMenu?.isOpen)
+            this._previewOpenedByHover = false;
+    }
+
+    _cancelHoverPreviewShow() {
+        if (this._hoverPreviewShowTimeoutId) {
+            GLib.source_remove(this._hoverPreviewShowTimeoutId);
+            this._hoverPreviewShowTimeoutId = 0;
+        }
+    }
+
+    _cancelHoverPreviewHide() {
+        if (this._hoverPreviewHideTimeoutId) {
+            GLib.source_remove(this._hoverPreviewHideTimeoutId);
+            this._hoverPreviewHideTimeoutId = 0;
+        }
+    }
+
+    _scheduleHoverPreviewHide() {
+        if (!this._previewOpenedByHover || !this._previewMenu?.isOpen ||
+            this._hoverPreviewHideTimeoutId)
+            return;
+
+        this._hoverPreviewHideTimeoutId = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, HOVER_PREVIEW_HIDE_DELAY, () => {
+                this._hoverPreviewHideTimeoutId = 0;
+
+                if (!this._isPointerOverHoverPreviewTargets())
+                    this._closeHoverPreview();
+
+                return GLib.SOURCE_REMOVE;
+            });
+        GLib.Source.set_name_by_id(this._hoverPreviewHideTimeoutId,
+            '[dash-to-dock] hover preview hide');
+    }
+
+    _isPointerOverActor(actor, x, y) {
+        if (!actor?.mapped)
+            return false;
+
+        const [stageX, stageY] = actor.get_transformed_position();
+        const [width, height] = actor.get_transformed_size();
+
+        if (!Number.isFinite(stageX) || !Number.isFinite(stageY) ||
+            !Number.isFinite(width) || !Number.isFinite(height))
+            return false;
+
+        return x >= stageX && x < stageX + width &&
+            y >= stageY && y < stageY + height;
+    }
+
+    _isPointerOverHoverPreviewTargets() {
+        const [x, y] = global.get_pointer();
+
+        return this._isPointerOverActor(this, x, y) ||
+            this._isPointerOverActor(this._previewMenu?.actor, x, y);
+    }
+
+    _onHoverPreviewPointerMotion(x, y) {
+        if (!this._previewOpenedByHover || !this._previewMenu?.isOpen)
+            return;
+
+        if (this._isPointerOverActor(this, x, y) ||
+            this._isPointerOverActor(this._previewMenu.actor, x, y))
+            this._cancelHoverPreviewHide();
+        else
+            this._scheduleHoverPreviewHide();
+    }
+
+    _closeHoverPreview() {
+        if (!this._previewOpenedByHover)
+            return;
+
+        this._previewOpenedByHover = false;
+
+        if (this._previewMenu?.isOpen)
+            this._previewMenu.close();
+    }
+
+    _windowPreviews(byHover = false) {
         if (!this._previewMenu) {
             this._previewMenuManager = new PopupMenu.PopupMenuManager(this);
 
@@ -767,8 +997,20 @@ export const DockAbstractAppIcon = GObject.registerClass({
             this._previewMenuManager.addMenu(this._previewMenu);
 
             this._previewMenu.connect('open-state-changed', (menu, isPoppedUp) => {
-                if (!isPoppedUp)
+                if (!isPoppedUp) {
+                    this._previewOpenedByHover = false;
+                    this._cancelHoverPreviewHide();
+                    this.fake_release();
+                    this._releaseDraggable();
                     this._onMenuPoppedDown();
+                }
+            });
+            this._previewMenu.actor.connect('captured-event', (_actor, event) => {
+                if (event.type() === Clutter.EventType.MOTION) {
+                    const [x, y] = event.get_coords();
+                    this._onHoverPreviewPointerMotion(x, y);
+                }
+                return Clutter.EVENT_PROPAGATE;
             });
             const id = Main.overview.connect('hiding', () => {
                 this._previewMenu.close();
@@ -778,12 +1020,20 @@ export const DockAbstractAppIcon = GObject.registerClass({
             });
         }
 
+        this._cancelHoverPreviewShow();
         this.emit('menu-state-changed', !this._previewMenu.isOpen);
 
-        if (this._previewMenu.isOpen)
+        if (this._previewMenu.isOpen) {
+            this._previewOpenedByHover = false;
             this._previewMenu.close();
-        else
+        } else {
+            this._previewOpenedByHover = byHover;
+            // Opening the preview grabs the input; release the button and
+            // draggable so a missed release cannot leave icon dragging armed.
+            this.fake_release();
+            this._releaseDraggable();
             this._previewMenu.popup();
+        }
 
         return false;
     }
@@ -1088,6 +1338,9 @@ const DockAppIconMenu = class DockAppIconMenu extends PopupMenu.PopupMenu {
 
         this.actor.add_style_class_name('app-menu');
         this.actor.add_style_class_name('dock-app-menu');
+        Docking.DockManager.blurEffects?.add(this.box, {
+            styleClass: 'dashtodock-blur-popup',
+        });
 
         // Chain our visibility and lifecycle to that of the source
         this._signalsHandler.add(source, 'notify::mapped', () => {
@@ -1161,34 +1414,21 @@ const DockAppIconMenu = class DockAppIconMenu extends PopupMenu.PopupMenu {
 
         const {app} = this.sourceActor;
 
-        if (Docking.DockManager.settings.showWindowsPreview) {
-            // Display the app windows menu items and the separator between windows
-            // of the current desktop and other windows.
-            const windows = this.sourceActor.getInterestingWindows();
+        // Display the app windows menu items and the separator between windows
+        // of the current desktop and other windows.
+        const windows = this.sourceActor.getInterestingWindows();
 
-            this._allWindowsMenuItem = new PopupMenu.PopupSubMenuMenuItem(__('All Windows'), false);
-            if (this._allWindowsMenuItem.menu?.actor)
-                this._allWindowsMenuItem.menu.actor.overlayScrollbars = true;
-            this._allWindowsMenuItem.hide();
-            if (windows.length > 0)
-                this.addMenuItem(this._allWindowsMenuItem);
-        } else {
-            const windows = this.sourceActor.getInterestingWindows();
-
-            if (windows.length > 0) {
-                this.addMenuItem(
-                    /* TRANSLATORS: This is the heading of a list of open windows */
-                    new PopupMenu.PopupSeparatorMenuItem(_('Open Windows')));
-            }
-
-            windows.forEach(window => {
-                const title = window.title ? window.title : app.get_name();
-                const item = this._appendMenuItem(title);
-                item.connect('activate', () => {
-                    this.emit('activate-window', window);
-                });
+        this._allWindowsMenuItem = new PopupMenu.PopupSubMenuMenuItem(__('All Windows'), false);
+        if (this._allWindowsMenuItem.menu?.actor)
+            this._allWindowsMenuItem.menu.actor.overlayScrollbars = true;
+        if (this._allWindowsMenuItem.menu?.box) {
+            Docking.DockManager.blurEffects?.add(this._allWindowsMenuItem.menu.box, {
+                styleClass: 'dashtodock-blur-popup',
             });
         }
+        this._allWindowsMenuItem.hide();
+        if (windows.length > 0)
+            this.addMenuItem(this._allWindowsMenuItem);
 
         if (!app.is_window_backed()) {
             this._appendSeparator();
@@ -1344,38 +1584,36 @@ const DockAppIconMenu = class DockAppIconMenu extends PopupMenu.PopupMenu {
             this._quitMenuItem.actor.hide();
         }
 
-        if (Docking.DockManager.settings.showWindowsPreview) {
-            const windows = this.sourceActor.getInterestingWindows();
+        const windows = this.sourceActor.getInterestingWindows();
 
-            // update, show, or hide the allWindows menu
-            // Check if there are new windows not already displayed. In such case,
-            // repopulate the allWindows menu. Windows removal is already handled
-            // by each preview being connected to the destroy signal
-            const oldWindows = this._allWindowsMenuItem.menu._getMenuItems().map(item => {
-                return item._window;
-            });
+        // update, show, or hide the allWindows menu
+        // Check if there are new windows not already displayed. In such case,
+        // repopulate the allWindows menu. Windows removal is already handled
+        // by each preview being connected to the destroy signal
+        const oldWindows = this._allWindowsMenuItem.menu._getMenuItems().map(item => {
+            return item._window;
+        });
 
-            const newWindows = windows.filter(w =>
-                oldWindows.indexOf(w) < 0);
-            if (newWindows.length > 0) {
-                this._populateAllWindowMenu(windows);
+        const newWindows = windows.filter(w =>
+            oldWindows.indexOf(w) < 0);
+        if (newWindows.length > 0) {
+            this._populateAllWindowMenu(windows);
 
-                // Try to set the width to that of the submenu.
-                // TODO: can't get the actual size, getting a bit less.
-                // Temporary workaround: add 15px to compensate
-                this._allWindowsMenuItem.width =  this._allWindowsMenuItem.menu.actor.width + 15;
-            }
+            // Try to set the width to that of the submenu.
+            // TODO: can't get the actual size, getting a bit less.
+            // Temporary workaround: add 15px to compensate
+            this._allWindowsMenuItem.width =  this._allWindowsMenuItem.menu.actor.width + 15;
+        }
 
-            // The menu is created hidden and never hidden after being shown.
-            // Instead, a signal connected to its items destroy will set is
-            // insensitive if no more windows preview are shown.
-            if (windows.length > 0) {
-                this._allWindowsMenuItem.show();
-                this._allWindowsMenuItem.setSensitive(true);
+        // The menu is created hidden and never hidden after being shown.
+        // Instead, a signal connected to its items destroy will set is
+        // insensitive if no more windows preview are shown.
+        if (windows.length > 0) {
+            this._allWindowsMenuItem.show();
+            this._allWindowsMenuItem.setSensitive(true);
 
-                if (Docking.DockManager.settings.defaultWindowsPreviewToOpen)
-                    this._allWindowsMenuItem.menu.open();
-            }
+            if (Docking.DockManager.settings.defaultWindowsPreviewToOpen)
+                this._allWindowsMenuItem.menu.open();
         }
 
         // Update separators
