@@ -29,7 +29,6 @@ const TransparencyMode = {
 
 const Labels = Object.freeze({
     TRANSPARENCY: Symbol('transparency'),
-    THEME_CHANGED: Symbol('theme-changed'),
 });
 
 export const PositionStyleClass = Object.freeze([
@@ -48,6 +47,7 @@ export class ThemeManager {
         this._bindSettingsChanges();
         this._actor = dock;
         this._dash = dock.dash;
+        this._themeDirty = true;
 
         // initialize colors with generic values
         this._customizedBackground = {red: 0, green: 0, blue: 0, alpha: 0};
@@ -65,19 +65,16 @@ export class ThemeManager {
             this._onOverviewHiding.bind(this),
         ]);
 
-        this._signalsHandler.addWithLabel(Labels.THEME_CHANGED,
+        this._signalsHandler.add(
             St.ThemeContext.get_for_stage(global.stage), 'changed',
             () => this._queueUpdateCustomTheme(),
             Utils.SignalsHandlerFlags.CONNECT_AFTER);
 
         const maybeUpdateCustomTheme = () => {
-            if (this._actor.mapped) {
-                this._signalsHandler.unblockWithLabel(Labels.THEME_CHANGED);
-                this._queueUpdateCustomTheme();
-            } else {
+            if (!this._actor.mapped)
                 this._dequeueUpdateCustomTheme();
-                this._signalsHandler.blockWithLabel(Labels.THEME_CHANGED);
-            }
+            else if (this._themeDirty)
+                this._queueUpdateCustomTheme();
         };
 
         this._signalsHandler.add(this._actor, 'notify::mapped',
@@ -104,7 +101,8 @@ export class ThemeManager {
     }
 
     _queueUpdateCustomTheme() {
-        if (this._updateLater)
+        this._themeDirty = true;
+        if (!this._actor.mapped || this._updateLater)
             return;
 
         this._updateLater = Utils.laterAdd(Meta.LaterType.BEFORE_REDRAW, () => {
@@ -257,9 +255,12 @@ export class ThemeManager {
     }
 
     updateCustomTheme() {
-        if (!this._actor.mapped)
+        if (!this._actor.mapped) {
+            this._themeDirty = true;
             return;
+        }
 
+        this._themeDirty = false;
         this._updateCustomStyleClasses();
         this._updateDashOpacity();
         this._updateDashColor();
@@ -336,7 +337,7 @@ export class ThemeManager {
             'extend-height',
             'force-straight-corner'];
 
-        this._signalsHandler.addWithLabel(Labels.THEME_CHANGED, ...keys.map(key => [
+        this._signalsHandler.add(...keys.map(key => [
             Docking.DockManager.settings,
             `changed::${key}`,
             () => this.updateCustomTheme(),
