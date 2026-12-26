@@ -930,7 +930,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
     closeAllWindows() {
         const windows = this.getInterestingWindows();
         const time = global.get_current_time();
-        windows.forEach(w => w.delete(time));
+        windows.filter(w => w.can_close()).forEach(w => w.delete(time));
     }
 
     _cycleThroughWindows(reversed) {
