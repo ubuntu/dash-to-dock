@@ -410,12 +410,24 @@ export const DockDash = GObject.registerClass({
         } else {
             const propertyInjections = new Utils.PropertyInjectionsHandler();
             propertyInjections.add(this._box, 'width', {
-                get: () => this._box.get_children().reduce((a, c) => a + c.height, 0),
+                get: () => {
+                    const children = this._box.get_children();
+                    const spacing = children.length > 1
+                        ? (children.length - 1) * (this._box.layout_manager?.spacing ?? 0)
+                        : 0;
+                    return children.reduce((a, c) => a + c.height, spacing);
+                },
             });
 
             if (this._dragPlaceholder) {
                 propertyInjections.add(this._dragPlaceholder, 'width', {
                     get: () => this._dragPlaceholder.height,
+                });
+            }
+
+            if (this._separator) {
+                propertyInjections.add(this._separator, 'width', {
+                    get: () => this._separator.height,
                 });
             }
 
