@@ -575,6 +575,24 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         this._hideCloseButton();
     }
 
+    vfunc_key_press_event(event) {
+        // PopupBaseMenuItem only activates on space and Return, so handle
+        // the numpad and ISO Enter keys here, as other shell dialogs do
+        let state = event.get_state();
+        state &= ~Clutter.ModifierType.LOCK_MASK;
+        state &= ~Clutter.ModifierType.MOD2_MASK;
+        state &= Clutter.ModifierType.MODIFIER_MASK;
+
+        const symbol = event.get_key_symbol();
+        if (!state && (symbol === Clutter.KEY_KP_Enter ||
+            symbol === Clutter.KEY_ISO_Enter)) {
+            this.activate(event);
+            return Clutter.EVENT_STOP;
+        }
+
+        return super.vfunc_key_press_event(event);
+    }
+
     vfunc_enter_event(crossingEvent) {
         this._showCloseButton();
         return super.vfunc_enter_event(crossingEvent);
