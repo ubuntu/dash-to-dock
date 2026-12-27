@@ -240,6 +240,21 @@ export const DockDash = GObject.registerClass({
         this._showAppsIcon.connect('menu-state-changed', (_icon, opened) => {
             this._itemMenuStateChanged(this._showAppsIcon, opened);
         });
+
+        // Invisible mirror of the show-apps button, placed at the opposite
+        // edge in extended mode with centered icons, so that the scrollview
+        // is allocated a symmetric area and the icons stay centered on the
+        // monitor regardless of which edge the button is on.
+        this._showAppsSpacer = new St.Widget({
+            name: 'dashtodockShowAppsSpacer',
+            visible: false,
+        });
+        this._showAppsSpacer.add_constraint(new Clutter.BindConstraint({
+            source: this._showAppsIcon,
+            coordinate: this._isHorizontal
+                ? Clutter.BindCoordinate.WIDTH
+                : Clutter.BindCoordinate.HEIGHT,
+        }));
         this.updateShowAppsButton();
 
         this._background = new St.Widget({
@@ -786,6 +801,10 @@ export const DockDash = GObject.registerClass({
         const dockManager = Docking.DockManager.getDefault();
         const {settings} = dockManager;
 
+        // The show-apps spacer depends on extend-height/always-center-icons,
+        // whose changes reach us through a redisplay.
+        this.updateShowAppsButton();
+
         this._scrollView.set({
             xAlign: Clutter.ActorAlign.FILL,
             yAlign: Clutter.ActorAlign.FILL,
@@ -1101,6 +1120,7 @@ export const DockDash = GObject.registerClass({
 
     hideShowAppsButton() {
         this._showAppsIcon.visible = false;
+        this.updateShowAppsButton();
     }
 
     get maxWidth() {
@@ -1130,10 +1150,13 @@ export const DockDash = GObject.registerClass({
     }
 
     updateShowAppsButton() {
-        if (this._showAppsIcon.get_parent() && !this._showAppsIcon.visible)
-            return;
-
         const {settings} = Docking.DockManager;
+
+        if (this._showAppsIcon.get_parent() && !this._showAppsIcon.visible) {
+            this._showAppsSpacer.get_parent()?.remove_child(this._showAppsSpacer);
+            this._showAppsSpacer.visible = false;
+            return;
+        }
         const notifiedProperties = [];
         const showAppsContainer = settings.showAppsAlwaysInTheEdge || !settings.dockExtended
             ? this._dashContainer : this._boxContainer;
@@ -1153,9 +1176,35 @@ export const DockDash = GObject.registerClass({
             else
                 showAppsContainer.insert_child_above(this._showAppsIcon, null);
         } else if (settings.showAppsAtTop) {
-            showAppsContainer.set_child_below_sibling(this._showAppsIcon, null);
-        } else {
+            if (showAppsContainer.get_first_child() !== this._showAppsIcon)
+                showAppsContainer.set_child_below_sibling(this._showAppsIcon, null);
+        } else if (showAppsContainer.get_last_child() !== this._showAppsIcon) {
             showAppsContainer.set_child_above_sibling(this._showAppsIcon, null);
+        }
+
+        // Keep the centered icons centered on the monitor, not just in the
+        // space left by the show-apps button: mirror the button footprint
+        // at the opposite edge. Child order is used, so this also holds in
+        // RTL, where the first child is at the right.
+        const needsSpacer = showAppsContainer === this._dashContainer &&
+            settings.dockExtended && settings.alwaysCenterIcons;
+        if (needsSpacer) {
+            if (this._showAppsSpacer.get_parent() !== this._dashContainer) {
+                this._showAppsSpacer.get_parent()?.remove_child(this._showAppsSpacer);
+                if (settings.showAppsAtTop)
+                    this._dashContainer.insert_child_above(this._showAppsSpacer, null);
+                else
+                    this._dashContainer.insert_child_below(this._showAppsSpacer, null);
+            } else if (settings.showAppsAtTop) {
+                if (this._dashContainer.get_last_child() !== this._showAppsSpacer)
+                    this._dashContainer.set_child_above_sibling(this._showAppsSpacer, null);
+            } else if (this._dashContainer.get_first_child() !== this._showAppsSpacer) {
+                this._dashContainer.set_child_below_sibling(this._showAppsSpacer, null);
+            }
+            this._showAppsSpacer.visible = true;
+        } else {
+            this._showAppsSpacer.get_parent()?.remove_child(this._showAppsSpacer);
+            this._showAppsSpacer.visible = false;
         }
 
         if (needsFirstLastChildWorkaround) {
