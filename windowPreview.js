@@ -78,7 +78,17 @@ export class WindowPreviewMenu extends PopupMenu.PopupMenu {
         if (windows.length > 0) {
             this._redisplay();
             this.open(BoxPointer.PopupAnimation.FULL);
-            this.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
+
+            // Highlight the preview of the focused window, if any, so
+            // that keyboard navigation starts from the active window
+            // instead of always from the first one
+            const focusedItem = this._previewBox._getMenuItems().find(item =>
+                item._window?.has_focus());
+
+            if (focusedItem)
+                focusedItem.grab_key_focus();
+            else
+                this.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
             this._source.emit('sync-tooltip');
         }
     }
