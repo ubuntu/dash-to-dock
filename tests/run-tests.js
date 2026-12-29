@@ -2061,6 +2061,341 @@ function createTests(modules, state, tmpDir) {
         }
     });
 
+    add('prefs: debounced close flush, external cancel, and global reset clearing shortcut', async () => {
+        const gtkRuntime = await getGtkRuntime();
+        if (!gtkRuntime.available)
+            skipTest(gtkRuntime.reason);
+
+        const {Adw} = gtkRuntime;
+        const {
+            default: DockPreferences,
+            MonitorsConfig,
+            DockSettings,
+        } = await import(`file://${tmpDir}/prefs.js`);
+
+        const defaultSource = Gio.SettingsSchemaSource.get_default();
+        const source = Gio.SettingsSchemaSource.new_from_directory(SCHEMA_DIR, defaultSource, false);
+        const schema = source.lookup(SCHEMA_ID, false);
+        const allKeys = schema.list_keys();
+
+        const origDesc = Object.getOwnPropertyDescriptor(MonitorsConfig, 'ProxyWrapper');
+        Object.defineProperty(MonitorsConfig, 'ProxyWrapper', {
+            configurable: true,
+            get() {
+                return class {
+                    connectSignal() {
+                        return 1;
+                    }
+
+                    disconnectSignal() {}
+
+                    GetCurrentStateRemote() {}
+                };
+            },
+        });
+
+        const openWindow = settings => {
+            const ext = new DockPreferences();
+            ext.path = REPO_ROOT;
+            ext.metadata = {'gettext-domain': 'dashtodock', version: 111};
+            ext.getSettings = () => settings;
+            const win = new Adw.PreferencesWindow();
+            const ds = new DockSettings(ext, win);
+            win.set_search_enabled(true);
+            for (const page of ds.pages)
+                win.add(page);
+            win.connect('close-request', () => {
+                ds.destroy();
+                return false;
+            });
+            win.present();
+            spinMainLoop(30);
+            return {win, ds};
+        };
+
+        try {
+            // 1. P2-03: Change all 5 debounced scales and close before 500ms -> all persisted
+            const s1 = Gio.Settings.new_full(schema, Gio.memory_settings_backend_new(), null);
+            const {win: win1, ds: ds1} = openWindow(s1);
+            ds1._builder.get_object('dock_size_scale').set_value(0.67);
+            ds1._builder.get_object('min_alpha_scale').set_value(0.42);
+            ds1._builder.get_object('max_alpha_scale').set_value(0.83);
+            ds1._builder.get_object('icon_size_scale').set_value(56);
+            ds1._builder.get_object('custom_opacity_scale').set_value(0.55);
+            spinMainLoop(40);
+            win1.close();
+            spinMainLoop(620);
+            assertEqual(
+                Number(s1.get_double('height-fraction').toFixed(2)),
+                0.67,
+                'Flushes height-fraction on early close');
+            assertEqual(
+                Number(s1.get_double('min-alpha').toFixed(2)),
+                0.42,
+                'Flushes min-alpha on early close');
+            assertEqual(
+                Number(s1.get_double('max-alpha').toFixed(2)),
+                0.83,
+                'Flushes max-alpha on early close');
+            assertEqual(
+                s1.get_int('dash-max-icon-size'),
+                56,
+                'Flushes dash-max-icon-size on early close');
+            assertEqual(
+                Number(s1.get_double('background-opacity').toFixed(2)),
+                0.55,
+                'Flushes background-opacity on early close');
+
+            // 2. P2-03: External change cancels stale pending debounced write
+            const s2 = Gio.Settings.new_full(schema, Gio.memory_settings_backend_new(), null);
+            const {win: win2, ds: ds2} = openWindow(s2);
+            ds2._builder.get_object('dock_size_scale').set_value(0.61);
+            spinMainLoop(50);
+            s2.set_double('height-fraction', 0.88);
+            spinMainLoop(620);
+            assertEqual(
+                Number(s2.get_double('height-fraction').toFixed(2)),
+                0.88,
+                'External change cancels stale local debounce timer');
+            win2.close();
+            spinMainLoop(20);
+
+            // 3. P2-03: Cancelled reset keeps pending edits and flushes them on close
+            const sCancel = Gio.Settings.new_full(schema, Gio.memory_settings_backend_new(), null);
+            const {win: winCancel, ds: dsCancel} = openWindow(sCancel);
+            dsCancel._builder.get_object('dock_size_scale').set_value(0.71);
+            assertEqual(
+                dsCancel._pendingDebouncedWrites.has('height-fraction'),
+                true,
+                'Pending write remains queued when reset is not confirmed');
+            winCancel.close();
+            spinMainLoop(620);
+            assertEqual(
+                Number(sCancel.get_double('height-fraction').toFixed(2)),
+                0.71,
+                'Cancelled reset still saves pending scale edit on close');
+
+            // 4. P2-03 + P3-01: Confirmed global reset cancels pending writes and clears all keys
+            const s3 = Gio.Settings.new_full(schema, Gio.memory_settings_backend_new(), null);
+            const {win: win3, ds: ds3} = openWindow(s3);
+            ds3._builder.get_object('shortcut_entry').set_text('<Ctrl>k');
+            spinMainLoop(30);
+            assertEqual(s3.get_string('shortcut-text'), '<Ctrl>k', 'Saves shortcut-text');
+            assertDeepEqual(s3.get_strv('shortcut'), ['<Control>k'], 'Derives shortcut accelerator');
+
+            ds3._builder.get_object('dock_size_scale').set_value(0.71);
+            ds3._resetAllSettings();
+            win3.close();
+            spinMainLoop(620);
+            const remainingOverrides = allKeys.filter(k => s3.get_user_value(k) !== null);
+            assertDeepEqual(
+                remainingOverrides,
+                [],
+                'Global reset leaves zero user overrides including shortcut-text and shortcut');
+
+            // Verify shortcut derivation still works after global reset
+            const {win: win4, ds: ds4} = openWindow(s3);
+            ds4._builder.get_object('shortcut_entry').set_text('<Alt>j');
+            spinMainLoop(30);
+            assertDeepEqual(
+                s3.get_strv('shortcut'),
+                ['<Alt>j'],
+                'Shortcut derivation works normally after global reset');
+            win4.close();
+            spinMainLoop(20);
+        } finally {
+            Object.defineProperty(MonitorsConfig, 'ProxyWrapper', origDesc);
+        }
+    });
+
+    add('prefs: Libadwaita search finds and navigates to formerly nested settings', async () => {
+        const gtkRuntime = await getGtkRuntime();
+        if (!gtkRuntime.available)
+            skipTest(gtkRuntime.reason);
+
+        const {Gtk, Adw} = gtkRuntime;
+        const {
+            default: DockPreferences,
+            MonitorsConfig,
+            DockSettings,
+        } = await import(`file://${tmpDir}/prefs.js`);
+
+        const defaultSource = Gio.SettingsSchemaSource.get_default();
+        const source = Gio.SettingsSchemaSource.new_from_directory(SCHEMA_DIR, defaultSource, false);
+        const schema = source.lookup(SCHEMA_ID, false);
+
+        const origDesc = Object.getOwnPropertyDescriptor(MonitorsConfig, 'ProxyWrapper');
+        Object.defineProperty(MonitorsConfig, 'ProxyWrapper', {
+            configurable: true,
+            get() {
+                return class {
+                    connectSignal() {
+                        return 1;
+                    }
+
+                    disconnectSignal() {}
+
+                    GetCurrentStateRemote() {}
+                };
+            },
+        });
+
+        const findWidgets = (root, pred, out = []) => {
+            if (!root)
+                return out;
+            if (pred(root))
+                out.push(root);
+            let child = root.get_first_child?.();
+            while (child) {
+                findWidgets(child, pred, out);
+                child = child.get_next_sibling?.();
+            }
+            return out;
+        };
+
+        const getSearchResultRows = lb => {
+            const rows = [];
+            let r = lb.get_first_child();
+            while (r) {
+                if (r.get_visible() && r.get_child_visible())
+                    rows.push(r);
+                r = r.get_next_sibling();
+            }
+            return rows;
+        };
+
+        try {
+            const settings = Gio.Settings.new_full(schema, Gio.memory_settings_backend_new(), null);
+            settings.set_boolean('dock-fixed', false);
+            settings.set_boolean('autohide', true);
+            settings.set_boolean('require-pressure-to-show', true);
+            settings.set_boolean('hot-keys', true);
+            settings.set_boolean('apply-custom-theme', false);
+            settings.set_enum('running-indicator-style', 1);
+            settings.set_boolean('custom-theme-customize-running-dots', true);
+
+            const ext = new DockPreferences();
+            ext.path = REPO_ROOT;
+            ext.metadata = {'gettext-domain': 'dashtodock', version: 111};
+            ext.getSettings = () => settings;
+
+            const win = new Adw.PreferencesWindow();
+            const ds = new DockSettings(ext, win);
+            win.set_search_enabled(true);
+            win.set_default_size(720, 680);
+            assertEqual(ds.pages.length, 5, 'Preserves 5 AdwPreferencesPage pages');
+            for (const page of ds.pages)
+                win.add(page);
+            win.connect('close-request', () => {
+                ds.destroy();
+                return false;
+            });
+            win.present();
+            spinMainLoop(40);
+
+            // Sensitivity checks when parent toggles are disabled/enabled
+            settings.set_boolean('dock-fixed', true);
+            assertEqual(
+                ds._builder.get_object('pressure_threshold_spinrow').get_sensitive(),
+                false,
+                'Disables autohide sub-rows when dock-fixed is true');
+            settings.set_boolean('dock-fixed', false);
+            assertEqual(
+                ds._builder.get_object('pressure_threshold_spinrow').get_sensitive(),
+                true,
+                'Enables pressure threshold when autohide and pressure are active');
+
+            settings.set_boolean('hot-keys', false);
+            assertEqual(
+                ds._builder.get_object('overlay_row').get_sensitive(),
+                false,
+                'Disables hotkey sub-rows when hot-keys is false');
+            settings.set_boolean('hot-keys', true);
+            assertEqual(
+                ds._builder.get_object('overlay_row').get_sensitive(),
+                true,
+                'Enables overlay row when hot-keys is true');
+
+            settings.set_enum('running-indicator-style', 0);
+            assertEqual(
+                ds._builder.get_object('dot_border_width_spinrow').get_sensitive(),
+                false,
+                'Disables indicator style rows on DEFAULT style');
+            settings.set_enum('running-indicator-style', 1);
+            assertEqual(
+                ds._builder.get_object('dot_border_width_spinrow').get_sensitive(),
+                true,
+                'Enables border width row when custom indicator style and dots customization are on');
+
+            // Activate native Libadwaita search (same widget toggled by Ctrl+F)
+            assertEqual(win.get_search_enabled(), true, 'Native Libadwaita search is enabled');
+            const [searchBtn] = findWidgets(win, w =>
+                w instanceof Gtk.ToggleButton && w.get_icon_name?.() === 'edit-find-symbolic');
+            assert(searchBtn !== undefined, 'Search toggle button exists');
+            searchBtn.set_active(true);
+            spinMainLoop(40);
+
+            const searchEntry = findWidgets(win, w => w instanceof Gtk.SearchEntry)
+                .find(e => e.get_mapped());
+            assert(searchEntry !== undefined, 'Mapped search entry opens');
+            const listBoxes = findWidgets(win, w => w instanceof Gtk.ListBox);
+            const searchListBox = listBoxes[listBoxes.length - 1];
+
+            const expectedQueries = [
+                ['Pressure threshold', 'Pressure threshold'],
+                ['Animation duration', 'Animation duration (s)'],
+                ['Border width', 'Border width'],
+                ['Number overlay', 'Number overlay'],
+                ['Shift+Click', 'Shift+Click action'],
+                ['Scroll action', 'Scroll action'],
+                ['Intelligent autohide', 'Intelligent autohide'],
+            ];
+
+            for (const [query, expectedTitle] of expectedQueries) {
+                searchEntry.set_text(query);
+                searchEntry.emit('search-changed');
+                spinMainLoop(40);
+                const titles = getSearchResultRows(searchListBox)
+                    .map(r => r.get_title?.() ?? '');
+                assert(
+                    titles.includes(expectedTitle),
+                    `Search for "${query}" must include "${expectedTitle}", got ${JSON.stringify(titles)}`);
+            }
+
+            // Bogus query yields zero results
+            searchEntry.set_text('NoSuchSettingXYZ123');
+            searchEntry.emit('search-changed');
+            spinMainLoop(40);
+            assertEqual(
+                getSearchResultRows(searchListBox).length,
+                0,
+                'Nonexistent query returns zero search results');
+
+            // Navigating to a result on Page 4 ("Border width") switches page and keeps row usable
+            searchEntry.set_text('Border width');
+            searchEntry.emit('search-changed');
+            spinMainLoop(40);
+            const borderResult = getSearchResultRows(searchListBox)
+                .find(r => r.get_title?.() === 'Border width');
+            assert(borderResult !== undefined, 'Border width search result exists');
+            searchListBox.emit('row-activated', borderResult);
+            spinMainLoop(40);
+            assertEqual(
+                win.get_visible_page(),
+                ds._builder.get_object('page_appearance'),
+                'Activating search result navigates to page_appearance');
+            assertEqual(
+                ds._builder.get_object('dot_border_width_spinrow').get_sensitive(),
+                true,
+                'Target control remains sensitive and usable after navigation');
+
+            win.close();
+            spinMainLoop(20);
+        } finally {
+            Object.defineProperty(MonitorsConfig, 'ProxyWrapper', origDesc);
+        }
+    });
+
     return tests;
 }
 
