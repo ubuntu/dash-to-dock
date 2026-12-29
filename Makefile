@@ -151,3 +151,6 @@ endif
 
 check:
 	ESLINT_USE_FLAT_CONFIG=false $(ESLINT) $(ESLINT_ARGS) .
+
+test: ./schemas/gschemas.compiled ./stylesheet.css
+	gjs -m tests/run-tests.js
