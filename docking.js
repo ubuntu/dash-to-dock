@@ -524,6 +524,9 @@ const DockedDash = GObject.registerClass({
         this.dash.destroy();
         this._intellihide.destroy();
         this._themeManager.destroy();
+        if (this._workspaceSwitcherPopup &&
+            Main.wm._workspaceSwitcherPopup === this._workspaceSwitcherPopup)
+            Main.wm._workspaceSwitcherPopup = null;
         this._workspaceSwitcherPopup?.destroy();
         delete this._staticBox;
 
@@ -1010,20 +1013,20 @@ const DockedDash = GObject.registerClass({
             } else {
                 this._dockWatch = Utils.getCursorTracker().connect(
                     'position-invalidated',
-                    () => this._checkDockDwellLater(...global.get_pointer()));
+                    () => this._checkDockDwellLater());
             }
             this._dockDwelling = false;
             this._dockDwellUserTime = 0;
         }
     }
 
-    _checkDockDwellLater(x, y) {
+    _checkDockDwellLater() {
         if (this._checkDockDwellId > 0)
             return;
 
         this._checkDockDwellId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
             DOCK_DWELL_CHECK_INTERVAL, () => {
-                this._checkDockDwellNow(x, y);
+                this._checkDockDwellNow(...global.get_pointer());
                 this._checkDockDwellId = 0;
                 return GLib.SOURCE_REMOVE;
             });
@@ -1155,7 +1158,7 @@ const DockedDash = GObject.registerClass({
      * handler for mouse pressure sensed
      */
     _onPressureSensed() {
-        if (Main.overview.visibleTarget)
+        if (Main.overview.visibleTarget || DockManager.settings.manualhide)
             return;
 
         if (this._triggerTimeoutId)
@@ -1164,37 +1167,37 @@ const DockedDash = GObject.registerClass({
         // In case the mouse move away from the dock area before hovering it,
         // in such case the leave event would never be triggered and the dock
         // would stay visible forever.
-        this._triggerTimeoutId =  GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+        this._triggerTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
             const [x, y, mods_] = global.get_pointer();
             let shouldHide = true;
             switch (this._position) {
             case St.Side.LEFT:
                 if (x <= this._staticBox.x2 &&
                     x >= this._monitor.x &&
-                    y >= this._monitor.y &&
-                    y <= this._monitor.y + this._monitor.height)
+                    y >= this._staticBox.y1 &&
+                    y <= this._staticBox.y2)
                     shouldHide = false;
 
                 break;
             case St.Side.RIGHT:
                 if (x >= this._staticBox.x1 &&
                     x <= this._monitor.x + this._monitor.width &&
-                    y >= this._monitor.y &&
-                    y <= this._monitor.y + this._monitor.height)
+                    y >= this._staticBox.y1 &&
+                    y <= this._staticBox.y2)
                     shouldHide = false;
 
                 break;
             case St.Side.TOP:
-                if (x >= this._monitor.x &&
-                    x <= this._monitor.x + this._monitor.width &&
+                if (x >= this._staticBox.x1 &&
+                    x <= this._staticBox.x2 &&
                     y <= this._staticBox.y2 &&
                     y >= this._monitor.y)
                     shouldHide = false;
 
                 break;
             case St.Side.BOTTOM:
-                if (x >= this._monitor.x &&
-                    x <= this._monitor.x + this._monitor.width &&
+                if (x >= this._staticBox.x1 &&
+                    x <= this._staticBox.x2 &&
                     y >= this._staticBox.y1 &&
                     y <= this._monitor.y + this._monitor.height)
                     shouldHide = false;
@@ -1283,8 +1286,11 @@ const DockedDash = GObject.registerClass({
             }
 
             if (this._pressureBarrier && this.dockState === State.HIDDEN) {
+                const shellMajor = Number(Config.PACKAGE_VERSION.split('.')[0]);
                 this._barrier = new Meta.Barrier({
-                    backend: global.backend,
+                    ...shellMajor >= 46
+                        ? {backend: global.backend}
+                        : {display: global.display},
                     x1,
                     x2,
                     y1,
@@ -1559,6 +1565,7 @@ const DockedDash = GObject.registerClass({
                     this._optionalScrollWorkspaceSwitchDeadTimeId = GLib.timeout_add(
                         GLib.PRIORITY_DEFAULT, 250, () => {
                             this._optionalScrollWorkspaceSwitchDeadTimeId = 0;
+                            return GLib.SOURCE_REMOVE;
                         });
                 }
 
@@ -1586,7 +1593,8 @@ const DockedDash = GObject.registerClass({
                 // Set the actor non reactive, so that it doesn't prevent the
                 // clicks events from reaching the dash actor. I can't see a reason
                 // why it should be reactive.
-                Main.wm._workspaceSwitcherPopup.reactive = false;
+                if (Main.wm._workspaceSwitcherPopup)
+                    Main.wm._workspaceSwitcherPopup.reactive = false;
 
                 // If Workspace Grid is installed, let them handle the scroll behavior.
                 if (global.workspace_manager.workspace_grid !== undefined)
@@ -1595,7 +1603,7 @@ const DockedDash = GObject.registerClass({
                     Main.wm.actionMoveWorkspace(ws);
 
                 // Do not show workspaceSwitcher in overview
-                if (!Main.overview.visible)
+                if (!Main.overview.visible && Main.wm._workspaceSwitcherPopup)
                     Main.wm._workspaceSwitcherPopup.display(ws.index());
 
                 return true;
@@ -1663,7 +1671,7 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
             return dockManager.mainDock;
 
         const monitorIndex =
-            Main.layoutManager.findMonitorForPoint(...global.get_pointer());
+            Main.layoutManager.findMonitorForPoint(...global.get_pointer())?.index ?? -1;
         return dockManager.getDockByMonitor(monitorIndex) ?? dockManager.mainDock;
     }
 
@@ -1680,6 +1688,9 @@ const KeyboardShortcuts = class DashToDockKeyboardShortcuts {
                     Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
                     () => {
                         const dock = this._getActivationDock();
+
+                        if (!dock)
+                            return;
 
                         dock.activateApp(appNum);
                         this._showOverlay({docks: [dock]});
@@ -1858,10 +1869,21 @@ const WorkspaceIsolation = class DashToDockWorkspaceIsolation {
          */
         function IsolatedOverview() {
             // These lines take care of Nautilus for icons on Desktop
-            const activeWorkspaceIndex =
-                global.workspaceManager.get_active_workspace_index();
-            const windows = this.get_windows().filter(w =>
-                !w.skipTaskbar && w.get_workspace().index() === activeWorkspaceIndex);
+            const activeWorkspace = global.workspace_manager.get_active_workspace();
+            const monitorIndex = DockManager.settings.isolateMonitors &&
+                Main.layoutManager.monitors.length > 1
+                ? Main.layoutManager.findMonitorForPoint(...global.get_pointer())?.index ?? -1
+                : -1;
+            const windows = this.get_windows().filter(w => {
+                if (w.skipTaskbar)
+                    return false;
+                if (DockManager.settings.isolateWorkspaces &&
+                    (!activeWorkspace || !w.located_on_workspace?.(activeWorkspace)))
+                    return false;
+                if (monitorIndex >= 0 && w.get_monitor() !== monitorIndex)
+                    return false;
+                return true;
+            });
 
             if (windows.length)
                 return Main.activateWindow(windows[0]);
@@ -2157,6 +2179,7 @@ export class DockManager {
             this._deleteDocks();
             this._createDocks();
             this.emit('toggled');
+            return GLib.SOURCE_REMOVE;
         });
     }
 
@@ -2683,25 +2706,70 @@ export class DockManager {
                 return workspaceBoxOriginFixer.call(this, originalFunction, ...args);
                 /* eslint-enable no-invalid-this */
             },
-        ], [
-            // Sadly CtrlAltTabPopup is not exported, so we cannot just patch it.
-            SwitcherPopup.SwitcherPopup.prototype,
-            '_finish',
-            function (originalFunction, ...args) {
-                /* eslint-disable no-invalid-this */
-                if (this.constructor.name === 'CtrlAltTabPopup') {
-                    const dockManager = DockManager.getDefault();
-                    if (dockManager._inCtrlAltTabSwitcher)
-                        return;
-
-                    dockManager._inCtrlAltTabSwitcher = true;
-                    this.constructor.prototype._finish.call(this, ...args);
-                    delete dockManager._inCtrlAltTabSwitcher;
-                }
-                originalFunction.call(this, ...args);
-                /* eslint-enable no-invalid-this */
-            },
         ]);
+
+        const ctrlAltTabProto = Main.ctrlAltTabManager
+            ? Object.getPrototypeOf(Main.ctrlAltTabManager)
+            : null;
+        const ctrlAltTabTarget = typeof ctrlAltTabProto?.focusGroup === 'function'
+            ? ctrlAltTabProto
+            : Main.ctrlAltTabManager;
+
+        if (typeof ctrlAltTabTarget?.focusGroup === 'function') {
+            this._methodInjections.addWithLabel(Labels.MAIN_DASH,
+                ctrlAltTabTarget,
+                'focusGroup',
+                function (originalFunction, ...args) {
+                    /* eslint-disable no-invalid-this */
+                    const dockManager = DockManager.getDefault();
+                    if (!dockManager)
+                        return originalFunction.call(this, ...args);
+
+                    const hadFlag = Object.prototype.hasOwnProperty.call(
+                        dockManager, '_inCtrlAltTabSwitcher');
+                    const prevValue = dockManager._inCtrlAltTabSwitcher;
+                    dockManager._inCtrlAltTabSwitcher = true;
+                    try {
+                        return originalFunction.call(this, ...args);
+                    } finally {
+                        if (hadFlag)
+                            dockManager._inCtrlAltTabSwitcher = prevValue;
+                        else
+                            delete dockManager._inCtrlAltTabSwitcher;
+                    }
+                    /* eslint-enable no-invalid-this */
+                });
+        } else {
+            this._methodInjections.addWithLabel(Labels.MAIN_DASH,
+                // Fallback when CtrlAltTabManager.focusGroup is unavailable.
+                SwitcherPopup.SwitcherPopup.prototype,
+                '_finish',
+                function (originalFunction, ...args) {
+                    /* eslint-disable no-invalid-this */
+                    if (this.constructor.name === 'CtrlAltTabPopup') {
+                        const dockManager = DockManager.getDefault();
+                        if (dockManager?._inCtrlAltTabSwitcher)
+                            return undefined;
+
+                        if (dockManager) {
+                            const hadFlag = Object.prototype.hasOwnProperty.call(
+                                dockManager, '_inCtrlAltTabSwitcher');
+                            const prevValue = dockManager._inCtrlAltTabSwitcher;
+                            dockManager._inCtrlAltTabSwitcher = true;
+                            try {
+                                this.constructor.prototype._finish.call(this, ...args);
+                            } finally {
+                                if (hadFlag)
+                                    dockManager._inCtrlAltTabSwitcher = prevValue;
+                                else
+                                    delete dockManager._inCtrlAltTabSwitcher;
+                            }
+                        }
+                    }
+                    return originalFunction.call(this, ...args);
+                    /* eslint-enable no-invalid-this */
+                });
+        }
 
         this._vfuncInjections.addWithLabel(Labels.MAIN_DASH, Workspace.WorkspaceBackground.prototype,
             'allocate', function (box) {
@@ -2754,7 +2822,7 @@ export class DockManager {
                         box.set_origin(box.x1, box.y1 + preferredHeight);
                 } else {
                     const [, preferredWidth] = dock.get_preferred_width(box.get_height());
-                    box.x2 -= preferredWidth / 2;
+                    box.x2 -= preferredWidth;
                     if (dock.position === St.Side.LEFT)
                         box.set_origin(box.x1 + preferredWidth, box.y1);
                 }
