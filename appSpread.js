@@ -67,16 +67,6 @@ export class AppSpread {
         }
     }
 
-    _filterWindows() {
-        const {workspaceManager} = global;
-
-        for (let i = 0; i < workspaceManager.nWorkspaces; i++) {
-            const metaWorkspace = workspaceManager.get_workspace_by_index(i);
-            metaWorkspace.list_windows().filter(w => !this.windows.includes(w)).forEach(
-                w => metaWorkspace.emit('window-removed', w));
-        }
-    }
-
     _restoreDefaultOverview() {
         this._hideAppSpread();
         this._restoreDefaultWindows();
@@ -144,16 +134,20 @@ export class AppSpread {
                     },
                 ]);
             } else {
-                this._activitiesClickGesture = activitiesButton._clickGesture;
-                this._activitiesClickGesture.set_enabled(false);
+                if (activitiesButton._clickGesture) {
+                    this._activitiesClickGesture = activitiesButton._clickGesture;
+                    this._activitiesClickGesture.set_enabled(false);
+                }
 
-                const click = new Clutter.ClickGesture();
-                click.connect('recognize', () => {
-                    if (this.isInAppSpread &&
-                        Main.overview.shouldToggleByCornerOrButton())
-                        this.toggle(this.app);
-                });
-                activitiesButton.add_action_with_name(APP_SPREAD_RESTORE_ACTION, click);
+                if (Clutter.ClickGesture) {
+                    const click = new Clutter.ClickGesture();
+                    click.connect('recognize', () => {
+                        if (this.isInAppSpread &&
+                            Main.overview.shouldToggleByCornerOrButton())
+                            appSpread._restoreDefaultOverview();
+                    });
+                    activitiesButton.add_action_with_name(APP_SPREAD_RESTORE_ACTION, click);
+                }
             }
 
             let hasKeyReleaseVFunc = false;
@@ -183,7 +177,7 @@ export class AppSpread {
                         /* eslint-disable no-invalid-this */
                         if (appSpread.isInAppSpread &&
                             Main.overview.shouldToggleByCornerOrButton()) {
-                            appSpread.toggle(appSpread.app);
+                            appSpread._restoreDefaultOverview();
                             return Clutter.EVENT_STOP;
                         }
 
@@ -218,8 +212,8 @@ export class AppSpread {
             return;
 
         if (Main.overview.visible) {
-            Main.panel.statusArea?.activities.add_style_pseudo_class('overview');
-            Main.panel.statusArea?.activities.add_accessible_state(Atk.StateType.CHECKED);
+            Main.panel.statusArea?.activities?.add_style_pseudo_class('overview');
+            Main.panel.statusArea?.activities?.add_accessible_state(Atk.StateType.CHECKED);
         }
 
         // Restore original behaviour
@@ -228,8 +222,8 @@ export class AppSpread {
         this._methodInjections.clear();
         this._signalHandlers.clear();
         this._vfuncInjections.clear();
-        Main.panel.statusArea?.activities.remove_action_by_name(APP_SPREAD_RESTORE_ACTION);
-        this._activitiesClickGesture.set_enabled(true);
+        Main.panel.statusArea?.activities?.remove_action_by_name(APP_SPREAD_RESTORE_ACTION);
+        this._activitiesClickGesture?.set_enabled(true);
         this._activitiesClickGesture = null;
 
         // Check reason for leaving AppSpread was closing app windows and only one window left...
@@ -240,23 +234,48 @@ export class AppSpread {
     }
 
     _disableSearch() {
-        if (Main.overview.searchEntry) {
-            Main.overview.searchEntry.opacity = 0;
-            Main.overview.searchEntry.reactive = false;
+        const {searchEntry} = Main.overview;
+        if (searchEntry) {
+            if (!this._priorSearchEntryState) {
+                this._priorSearchEntryState = {
+                    opacity: searchEntry.opacity,
+                    reactive: searchEntry.reactive,
+                };
+            }
+            searchEntry.opacity = 0;
+            searchEntry.reactive = false;
         }
 
-        if (!SearchController.SearchController.prototype._shouldTriggerSearch)
-            return;
-
-        this._methodInjections.add(
-            SearchController.SearchController.prototype,
-            '_shouldTriggerSearch', () => false);
+        if (SearchController.SearchController.prototype._shouldTriggerSearch) {
+            this._methodInjections.add(
+                SearchController.SearchController.prototype,
+                '_shouldTriggerSearch', () => false);
+        } else if (searchEntry?.clutter_text?.set_input_interceptor) {
+            this._searchInputInterceptorDetached = true;
+            searchEntry.clutter_text.set_input_interceptor(null);
+            this._signalHandlers.add(Main.overview, 'showing', () => {
+                searchEntry.clutter_text?.set_input_interceptor?.(null);
+            }, Utils.SignalsHandlerFlags.CONNECT_AFTER);
+        }
     }
 
     _enableSearch() {
-        if (Main.overview.searchEntry) {
-            Main.overview.searchEntry.opacity = 255;
-            Main.overview.searchEntry.reactive = true;
+        const {searchEntry} = Main.overview;
+        if (searchEntry) {
+            if (this._priorSearchEntryState) {
+                searchEntry.opacity = this._priorSearchEntryState.opacity;
+                searchEntry.reactive = this._priorSearchEntryState.reactive;
+                this._priorSearchEntryState = null;
+            }
+
+            if (this._searchInputInterceptorDetached) {
+                this._searchInputInterceptorDetached = false;
+                if (Main.overview.visible)
+                    searchEntry.clutter_text?.set_input_interceptor?.(global.stage);
+            }
+        } else {
+            this._priorSearchEntryState = null;
+            this._searchInputInterceptorDetached = false;
         }
     }
 }
