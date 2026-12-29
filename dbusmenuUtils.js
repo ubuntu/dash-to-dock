@@ -72,6 +72,9 @@ export function makePopupMenuItem(dbusmenuItem, deep) {
 
     // If the basic type of the menu item needs to change, call this.
     const recreateItem = () => {
+        if (!item?._parent)
+            return;
+
         const newItem = makePopupMenuItem(dbusmenuItem, deep);
         const parentMenu = item._parent;
         parentMenu.addMenuItem(newItem);
@@ -99,6 +102,11 @@ export function makePopupMenuItem(dbusmenuItem, deep) {
             iconName = 'dialog-information-symbolic';
             break;
         }
+        if (item._dispositionIcon) {
+            item.actor.remove_child(item._dispositionIcon);
+            item._dispositionIcon.destroy();
+            item._dispositionIcon = null;
+        }
         if (iconName) {
             item._dispositionIcon = new St.Icon({
                 icon_name: iconName,
@@ -122,9 +130,6 @@ export function makePopupMenuItem(dbusmenuItem, deep) {
                 }
             }
             item.actor.insert_child_above(item._dispositionIcon, expander);
-        } else if (item._dispositionIcon) {
-            item.actor.remove_child(item._dispositionIcon);
-            item._dispositionIcon = null;
         }
     };
 
@@ -136,7 +141,7 @@ export function makePopupMenuItem(dbusmenuItem, deep) {
         const iconName = dbusmenuItem.property_get(DBusMenu.MENUITEM_PROP_ICON_NAME);
         if (iconName)
             item.icon.icon_name = iconName;
-        else if (iconData.length)
+        else if (iconData?.length)
             item.icon.gicon = Gio.BytesIcon.new(iconData);
     };
 
@@ -159,7 +164,10 @@ export function makePopupMenuItem(dbusmenuItem, deep) {
             // can hack one in:
             item.setOrnament(ornament);
             item.actor.add_accessible_state(Atk.StateType.INDETERMINATE);
-            item._ornamentLabel.text = '\u2501';
+            if (item._ornamentLabel)
+                item._ornamentLabel.text = '\u2501';
+            else if (item._ornamentIcon)
+                item._ornamentIcon.icon_name = 'list-remove-symbolic';
             item.actor.remove_style_pseudo_class('checked');
         } else {
             item.actor.remove_accessible_state(Atk.StateType.INDETERMINATE);

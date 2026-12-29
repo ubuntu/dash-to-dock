@@ -33,6 +33,7 @@ const PREVIEW_ANIMATION_DURATION = 250;
 const MAX_PREVIEW_GENERATION_ATTEMPTS = 15;
 
 const MENU_MARGINS = 10;
+const WINDOW_OVERLAY_FADE_TIME = Workspace.WINDOW_OVERLAY_FADE_TIME ?? 200;
 
 export class WindowPreviewMenu extends PopupMenu.PopupMenu {
     constructor(source) {
@@ -161,9 +162,11 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
 
         switch (event.get_scroll_direction()) {
         case Clutter.ScrollDirection.UP:
+        case Clutter.ScrollDirection.LEFT:
             delta = -increment;
             break;
         case Clutter.ScrollDirection.DOWN:
+        case Clutter.ScrollDirection.RIGHT:
             delta = Number(increment);
             break;
         case Clutter.ScrollDirection.SMOOTH: {
@@ -172,6 +175,8 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
             delta += dx * increment;
             break;
         }
+        default:
+            return Clutter.EVENT_PROPAGATE;
         }
 
         adjustment.set_value(adjustment.get_value() + delta);
@@ -201,7 +206,7 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
 
         // All app windows with a static order
         const newWin = this._source.getInterestingWindows().sort((a, b) =>
-            a.get_stable_sequence() > b.get_stable_sequence());
+            a.get_stable_sequence() - b.get_stable_sequence());
 
         const addedItems = [];
         const removedActors = [];
@@ -279,7 +284,7 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
             addedItems[i].item.show(animate);
 
         if (newWin.length < 1)
-            this._getTopMenu().close(~0);
+            this._getTopMenu()?.close(BoxPointer.PopupAnimation.FULL);
 
         // As for upstream:
         // St.ScrollView always requests space horizontally for a possible vertical
@@ -355,6 +360,7 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         this.closeButton = new St.Button({
             style_class: 'window-close',
             opacity: 0,
+            visible: false,
             x_expand: true,
             y_expand: true,
             x_align: buttonLayout.left_buttons.includes(Meta.ButtonFunction.CLOSE)
@@ -512,14 +518,21 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
     }
 
     _closeWindow() {
+        if (this._windowAddedId > 0) {
+            this._workspace?.disconnect(this._windowAddedId);
+            this._windowAddedId = 0;
+        }
+
         this._workspace = this._window.get_workspace();
 
         // This mechanism is copied from the workspace.js upstream code
         // It forces window activation if the windows don't get closed,
         // for instance because asking user confirmation, by monitoring the opening of
         // such additional confirmation window
-        this._windowAddedId = this._workspace.connect('window-added',
-            this._onWindowAdded.bind(this));
+        if (this._workspace) {
+            this._windowAddedId = this._workspace.connect('window-added',
+                this._onWindowAdded.bind(this));
+        }
 
         this.deleteAllWindows();
     }
@@ -527,12 +540,12 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
     deleteAllWindows() {
         // Delete all windows, starting from the bottom-most (most-modal) one
         // let windows = this._window.get_compositor_private().get_children();
-        const windows = this._clone.get_children();
-        for (let i = windows.length - 1; i >= 1; i--) {
-            const realWindow = windows[i].source;
-            const metaWindow = realWindow.meta_window;
-
-            metaWindow.delete(global.get_current_time());
+        if (this._clone) {
+            const windows = this._clone.get_children();
+            for (let i = windows.length - 1; i >= 1; i--) {
+                const realWindow = windows[i].source;
+                realWindow?.meta_window?.delete(global.get_current_time());
+            }
         }
 
         this._window.delete(global.get_current_time());
@@ -599,7 +612,7 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
             this.closeButton.remove_all_transitions();
             this.closeButton.ease({
                 opacity: 255,
-                duration: Workspace.WINDOW_OVERLAY_FADE_TIME,
+                duration: WINDOW_OVERLAY_FADE_TIME,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
         }
@@ -613,8 +626,9 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         this.closeButton.remove_all_transitions();
         this.closeButton.ease({
             opacity: 0,
-            duration: Workspace.WINDOW_OVERLAY_FADE_TIME,
+            duration: WINDOW_OVERLAY_FADE_TIME,
             mode: Clutter.AnimationMode.EASE_IN_QUAD,
+            onComplete: () => this.closeButton.hide(),
         });
     }
 
@@ -667,7 +681,7 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         }
 
         if (this._windowAddedId > 0) {
-            this._workspace.disconnect(this._windowAddedId);
+            this._workspace?.disconnect(this._windowAddedId);
             this._windowAddedId = 0;
         }
 
