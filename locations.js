@@ -20,7 +20,7 @@ import {Extension} from './dependencies/shell/extensions/extension.js';
 
 // Use __ () and N__() for the extension gettext domain, and reuse
 // the shell domain with the default _() and N_()
-const {gettext: __} = Extension;
+const {gettext: __, ngettext: N__} = Extension;
 
 const {signals: Signals} = imports;
 
@@ -667,12 +667,12 @@ class MountableVolumeAppInfo extends LocationAppInfo {
                 return true;
 
             case RemovableAction.UNMOUNT:
-                await this.mount.unmount_with_operation(Gio.MountUnmountFlags.FORCE,
+                await this.mount.unmount_with_operation(Gio.MountUnmountFlags.NONE,
                     operation.mountOp, this.cancellable);
                 return true;
 
             case RemovableAction.EJECT:
-                await removable.eject_with_operation(Gio.MountUnmountFlags.FORCE,
+                await removable.eject_with_operation(Gio.MountUnmountFlags.NONE,
                     operation.mountOp, this.cancellable);
                 return true;
 
@@ -778,6 +778,7 @@ class TrashAppInfo extends LocationAppInfo {
             cancellable,
         });
         TrashAppInfo.initPromises(this.location);
+        this._itemCount = 0;
 
         try {
             this._monitor = this.location.monitor_directory(0, this.cancellable);
@@ -791,8 +792,22 @@ class TrashAppInfo extends LocationAppInfo {
         }
         this._updateTrash();
 
-        this.connect('notify::empty', () => this._updateLocationIcon());
+        this.connect('notify::empty', () => {
+            if (this.empty)
+                this._itemCount = 0;
+            this._updateName();
+            this._updateLocationIcon();
+        });
         this.notify('empty');
+    }
+
+    _updateName() {
+        const name = !this.empty && this._itemCount > 0
+            ? N__('Trash (%d item)', 'Trash (%d items)', this._itemCount).format(
+                this._itemCount)
+            : __('Trash');
+        if (this.name !== name)
+            this.name = name;
     }
 
     destroy() {
@@ -849,8 +864,11 @@ class TrashAppInfo extends LocationAppInfo {
                     Gio.FILE_ATTRIBUTE_TRASH_ITEM_COUNT,
                     Gio.FileQueryInfoFlags.NONE,
                     priority, cancellable);
-                this.empty = !trashInfo.get_attribute_uint32(
+                const itemCount = trashInfo.get_attribute_uint32(
                     Gio.FILE_ATTRIBUTE_TRASH_ITEM_COUNT);
+                this._itemCount = itemCount;
+                this.empty = !itemCount;
+                this._updateName();
                 return;
             } catch (e) {
                 if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
@@ -866,7 +884,10 @@ class TrashAppInfo extends LocationAppInfo {
                     priority, cancellable);
                 const children = await childrenEnumerator.next_files_async(1,
                     priority, cancellable);
-                this.empty = !children.length;
+                const isEmpty = !children.length;
+                this._itemCount = isEmpty ? 0 : null;
+                this.empty = isEmpty;
+                this._updateName();
 
                 await childrenEnumerator.close_async(priority, null);
             } catch (e) {

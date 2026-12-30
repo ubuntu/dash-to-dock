@@ -600,6 +600,15 @@ export const DockDash = GObject.registerClass({
         // accessibleName is set at DashItemContainer.setLabelText
         appIcon.labelActor = null;
         item.setLabelText(app.get_name());
+        if (app.isTrash && app.appInfo) {
+            app.appInfo.connectObject('notify::name', () => {
+                const name = app.get_name();
+                if (name) {
+                    item.setLabelText(name);
+                    appIcon._updateAccessibleName();
+                }
+            }, item);
+        }
 
         appIcon.icon.setIconSize(this.iconSize);
         this._hookUpLabel(item, appIcon);
