@@ -300,7 +300,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
             return Clutter.EVENT_STOP;
 
         if (this._optionalScrollCycleWindowsDeadTimeId)
-            return Clutter.EVENT_PROPAGATE;
+            return Clutter.EVENT_STOP;
 
         let direction = null;
         const scrollDirection = scrollEvent.get_scroll_direction?.() ?? scrollEvent.direction;

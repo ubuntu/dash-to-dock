@@ -80,10 +80,8 @@ class DockDashItemContainer extends Dash.DashItemContainer {
             duration: animate ? DASH_ANIMATION_TIME : 0,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
-                // when the animation is ended, we simulate
-                // a hover to gain back focus and unblur the
-                // background
-                this.set_hover(true);
+                // Sync hover so the icon unblurs without sticking hovered.
+                this.sync_hover();
             },
         });
     }
@@ -470,13 +468,11 @@ export const DockDash = GObject.registerClass({
         // reset timeout to avid conflicts with the mousehover event
         this._ensureItemVisibility(null);
 
-        // Skip to avoid double events mouse
-        if (event.get_scroll_direction() !== Clutter.ScrollDirection.SMOOTH)
+        // Skip pointer-emulated events so smooth scrolls don't double-fire.
+        if (event.is_pointer_emulated?.())
             return Clutter.EVENT_STOP;
 
-
-        let adjustment, delta = 0;
-
+        let adjustment;
         if (this._isHorizontal) {
             adjustment = this._scrollView.get_hadjustment?.() ??
                 this._scrollView.get_hscroll_bar().get_adjustment();
@@ -486,12 +482,28 @@ export const DockDash = GObject.registerClass({
         }
 
         const increment = adjustment.step_increment;
-        const [dx, dy] = event.get_scroll_delta();
+        let delta = 0;
 
-        if (this._isHorizontal)
-            delta = (Math.abs(dx) > Math.abs(dy) ? dx : dy) * increment;
-        else
-            delta = dy * increment;
+        switch (event.get_scroll_direction()) {
+        case Clutter.ScrollDirection.UP:
+        case Clutter.ScrollDirection.LEFT:
+            delta = -increment;
+            break;
+        case Clutter.ScrollDirection.DOWN:
+        case Clutter.ScrollDirection.RIGHT:
+            delta = Number(increment);
+            break;
+        case Clutter.ScrollDirection.SMOOTH: {
+            const [dx, dy] = event.get_scroll_delta();
+            if (this._isHorizontal)
+                delta = (Math.abs(dx) > Math.abs(dy) ? dx : dy) * increment;
+            else
+                delta = dy * increment;
+            break;
+        }
+        default:
+            return Clutter.EVENT_STOP;
+        }
 
         const value = adjustment.get_value();
 

@@ -57,6 +57,7 @@ const {gettext: __} = Extension;
 
 const {signals: Signals} = imports;
 
+const BARRIER_EDGE_PADDING = 32;
 const DOCK_DWELL_CHECK_INTERVAL = 100;
 const ICON_ANIMATOR_DURATION = 3000;
 const STARTUP_ANIMATION_TIME = 500;
@@ -554,6 +555,11 @@ const DockedDash = GObject.registerClass({
             GLib.source_remove(this._optionalScrollWorkspaceSwitchDeadTimeId);
             delete this._optionalScrollWorkspaceSwitchDeadTimeId;
         }
+        if (this._scrollWsResetTimeoutId) {
+            GLib.source_remove(this._scrollWsResetTimeoutId);
+            delete this._scrollWsResetTimeoutId;
+        }
+        this._scrollWsDelta = 0;
     }
 
     _prepareStartupAnimation() {
@@ -731,11 +737,19 @@ const DockedDash = GObject.registerClass({
         [
             settings,
             'changed::extend-height',
-            () => this._resetPosition(),
+            () => {
+                this._resetPosition();
+                if (this.dockState === State.HIDDEN && this._pressureBarrier)
+                    this._updateBarrier();
+            },
         ], [
             settings,
             'changed::height-fraction',
-            () => this._resetPosition(),
+            () => {
+                this._resetPosition();
+                if (this.dockState === State.HIDDEN && this._pressureBarrier)
+                    this._updateBarrier();
+            },
         ], [
             settings,
             'changed::always-center-icons',
@@ -870,12 +884,12 @@ const DockedDash = GObject.registerClass({
     }
 
     _onOverviewHiding() {
+        this.remove_style_class_name('overview');
         this._intellihide.enable();
         this.updateDashVisibility();
     }
 
     _onOverviewHidden() {
-        this.remove_style_class_name('overview');
         this.updateDashVisibility();
     }
 
@@ -946,17 +960,18 @@ const DockedDash = GObject.registerClass({
         this.dash.iconAnimator.start();
         this._delayedHide = false;
 
+        const remaining = Math.max(0, Math.min(1, 1 - this._slider.slideX));
+
         this._slider.ease_property('slide-x', 1, {
-            duration: time * 1000,
+            duration: time * 1000 * remaining,
             delay: delay * 1000,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 this.dockState = State.SHOWN;
                 // Remove barrier so that mouse pointer is released and can
-                // monitors on other side of dock.
-                // NOTE: Delay needed to keep mouse from moving past dock and
-                // re-hiding dock immediately. This gives users an opportunity
-                // to hover over the dock
+                // cross to monitors on the other side of the dock.
+                // Delay prevents the pointer from overshooting past the dock
+                // before it finishes appearing and immediately re-hiding it.
                 if (this._removeBarrierTimeoutId > 0) {
                     GLib.source_remove(this._removeBarrierTimeoutId);
                     this._removeBarrierTimeoutId = 0;
@@ -979,8 +994,9 @@ const DockedDash = GObject.registerClass({
         this.dockState = State.HIDING;
 
         const animate = this.opacity > 0;
+        const remaining = Math.max(0, Math.min(1, this._slider.slideX));
         this._slider.ease_property('slide-x', 0, {
-            duration: animate ? time * 1000 : 0,
+            duration: animate ? time * 1000 * remaining : 0,
             delay: animate ? delay * 1000 : 0,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
@@ -1032,23 +1048,50 @@ const DockedDash = GObject.registerClass({
             });
     }
 
+    _getEdgeSpan(workAreaStart, workAreaEnd, staticStart, staticEnd) {
+        const hasValidStaticBox = !DockManager.settings.dockExtended &&
+            this._staticBox &&
+            this._staticBox.x2 > this._staticBox.x1 &&
+            this._staticBox.y2 > this._staticBox.y1;
+
+        if (!hasValidStaticBox)
+            return [workAreaStart, workAreaEnd];
+
+        const start = Math.round(Math.max(workAreaStart, staticStart - BARRIER_EDGE_PADDING));
+        const end = Math.round(Math.min(workAreaEnd, staticEnd + BARRIER_EDGE_PADDING));
+        if (end <= start)
+            return [workAreaStart, workAreaEnd];
+
+        return [start, end];
+    }
+
     _checkDockDwellNow(x, y) {
         const workArea = Main.layoutManager.getWorkAreaForMonitor(this._monitor.index);
         let shouldDwell;
-        // Check for the correct screen edge, extending the sensitive area to the whole workarea,
-        // minus 1 px to avoid conflicting with other active corners.
+        // Check for the correct screen edge, scoping non-extended docks to their span
+        // plus padding to avoid accidental corner reveals.
         if (this._position === St.Side.LEFT) {
-            shouldDwell = (x === this._monitor.x) && (y > workArea.y) &&
-                (y < workArea.y + workArea.height);
+            const [y1, y2] = this._getEdgeSpan(
+                workArea.y, workArea.y + workArea.height,
+                this._staticBox?.y1, this._staticBox?.y2);
+            shouldDwell = (x === this._monitor.x) && (y > y1) && (y < y2);
         } else if (this._position === St.Side.RIGHT) {
+            const [y1, y2] = this._getEdgeSpan(
+                workArea.y, workArea.y + workArea.height,
+                this._staticBox?.y1, this._staticBox?.y2);
             shouldDwell = (x === this._monitor.x + this._monitor.width - 1) &&
-                (y > workArea.y) && (y < workArea.y + workArea.height);
+                (y > y1) && (y < y2);
         } else if (this._position === St.Side.TOP) {
-            shouldDwell = (y === this._monitor.y) && (x > workArea.x) &&
-                (x < workArea.x + workArea.width);
+            const [x1, x2] = this._getEdgeSpan(
+                workArea.x, workArea.x + workArea.width,
+                this._staticBox?.x1, this._staticBox?.x2);
+            shouldDwell = (y === this._monitor.y) && (x > x1) && (x < x2);
         } else if (this._position === St.Side.BOTTOM) {
+            const [x1, x2] = this._getEdgeSpan(
+                workArea.x, workArea.x + workArea.width,
+                this._staticBox?.x1, this._staticBox?.x2);
             shouldDwell = (y === this._monitor.y + this._monitor.height - 1) &&
-                (x > workArea.x) && (x < workArea.x + workArea.width);
+                (x > x1) && (x < x2);
         }
 
         if (shouldDwell) {
@@ -1169,38 +1212,56 @@ const DockedDash = GObject.registerClass({
         // would stay visible forever.
         this._triggerTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
             const [x, y, mods_] = global.get_pointer();
+            const workArea = Main.layoutManager.getWorkAreaForMonitor(this._monitor.index);
             let shouldHide = true;
             switch (this._position) {
-            case St.Side.LEFT:
+            case St.Side.LEFT: {
+                const [y1, y2] = this._getEdgeSpan(
+                    workArea.y, workArea.y + workArea.height,
+                    this._staticBox.y1, this._staticBox.y2);
                 if (x <= this._staticBox.x2 &&
                     x >= this._monitor.x &&
-                    y >= this._staticBox.y1 &&
-                    y <= this._staticBox.y2)
+                    y >= y1 &&
+                    y <= y2)
                     shouldHide = false;
 
                 break;
-            case St.Side.RIGHT:
+            }
+            case St.Side.RIGHT: {
+                const [y1, y2] = this._getEdgeSpan(
+                    workArea.y, workArea.y + workArea.height,
+                    this._staticBox.y1, this._staticBox.y2);
                 if (x >= this._staticBox.x1 &&
                     x <= this._monitor.x + this._monitor.width &&
-                    y >= this._staticBox.y1 &&
-                    y <= this._staticBox.y2)
+                    y >= y1 &&
+                    y <= y2)
                     shouldHide = false;
 
                 break;
-            case St.Side.TOP:
-                if (x >= this._staticBox.x1 &&
-                    x <= this._staticBox.x2 &&
+            }
+            case St.Side.TOP: {
+                const [x1, x2] = this._getEdgeSpan(
+                    workArea.x, workArea.x + workArea.width,
+                    this._staticBox.x1, this._staticBox.x2);
+                if (x >= x1 &&
+                    x <= x2 &&
                     y <= this._staticBox.y2 &&
                     y >= this._monitor.y)
                     shouldHide = false;
 
                 break;
-            case St.Side.BOTTOM:
-                if (x >= this._staticBox.x1 &&
-                    x <= this._staticBox.x2 &&
+            }
+            case St.Side.BOTTOM: {
+                const [x1, x2] = this._getEdgeSpan(
+                    workArea.x, workArea.x + workArea.width,
+                    this._staticBox.x1, this._staticBox.x2);
+                if (x >= x1 &&
+                    x <= x2 &&
                     y >= this._staticBox.y1 &&
                     y <= this._monitor.y + this._monitor.height)
                     shouldHide = false;
+                break;
+            }
             }
             if (shouldHide) {
                 this._triggerTimeoutId = 0;
@@ -1262,24 +1323,28 @@ const DockedDash = GObject.registerClass({
             if (this._position === St.Side.LEFT) {
                 x1 = this._monitor.x + 1;
                 x2 = x1;
-                y1 = workArea.y + 1;
-                y2 = workArea.y + workArea.height - 1;
+                [y1, y2] = this._getEdgeSpan(
+                    workArea.y + 1, workArea.y + workArea.height - 1,
+                    this._staticBox?.y1, this._staticBox?.y2);
                 direction = Meta.BarrierDirection.POSITIVE_X;
             } else if (this._position === St.Side.RIGHT) {
                 x1 = this._monitor.x + this._monitor.width - 1;
                 x2 = x1;
-                y1 = workArea.y + 1;
-                y2 = workArea.y + workArea.height - 1;
+                [y1, y2] = this._getEdgeSpan(
+                    workArea.y + 1, workArea.y + workArea.height - 1,
+                    this._staticBox?.y1, this._staticBox?.y2);
                 direction = Meta.BarrierDirection.NEGATIVE_X;
             } else if (this._position === St.Side.TOP) {
-                x1 = workArea.x + 1;
-                x2 = workArea.x + workArea.width - 1;
+                [x1, x2] = this._getEdgeSpan(
+                    workArea.x + 1, workArea.x + workArea.width - 1,
+                    this._staticBox?.x1, this._staticBox?.x2);
                 y1 = this._monitor.y;
                 y2 = y1;
                 direction = Meta.BarrierDirection.POSITIVE_Y;
             } else if (this._position === St.Side.BOTTOM) {
-                x1 = workArea.x + 1;
-                x2 = workArea.x + workArea.width - 1;
+                [x1, x2] = this._getEdgeSpan(
+                    workArea.x + 1, workArea.x + workArea.width - 1,
+                    this._staticBox?.x1, this._staticBox?.x2);
                 y1 = this._monitor.y + this._monitor.height;
                 y2 = y1;
                 direction = Meta.BarrierDirection.NEGATIVE_Y;
@@ -1422,6 +1487,8 @@ const DockedDash = GObject.registerClass({
         this._intellihide.updateTargetBox(this._staticBox);
         this._updateVisibleDesktop();
         this._updateStruts();
+        if (this.dockState === State.HIDDEN && this._pressureBarrier)
+            this._updateBarrier();
     }
 
     _updateStruts() {
@@ -1494,11 +1561,29 @@ const DockedDash = GObject.registerClass({
         const isEnabled = () =>
             DockManager.settings.scrollAction === scrollAction.SWITCH_WORKSPACE;
 
+        const resetScrollDelta = () => {
+            if (this._scrollWsResetTimeoutId) {
+                GLib.source_remove(this._scrollWsResetTimeoutId);
+                this._scrollWsResetTimeoutId = 0;
+            }
+            this._scrollWsDelta = 0;
+        };
+
         const enable = () => {
             this._signalsHandler.removeWithLabel(Labels.WORKSPACE_SWITCH_SCROLL);
 
-            this._signalsHandler.addWithLabel(Labels.WORKSPACE_SWITCH_SCROLL,
-                this._box, 'scroll-event', (_, e) => onScrollEvent(e));
+            this._signalsHandler.addWithLabel(Labels.WORKSPACE_SWITCH_SCROLL, [
+                this._box,
+                'scroll-event',
+                (_, e) => onScrollEvent(e),
+            ], [
+                this._box,
+                'leave-event',
+                () => {
+                    resetScrollDelta();
+                    return Clutter.EVENT_PROPAGATE;
+                },
+            ]);
         };
 
         const disable = () => {
@@ -1508,6 +1593,7 @@ const DockedDash = GObject.registerClass({
                 GLib.source_remove(this._optionalScrollWorkspaceSwitchDeadTimeId);
                 this._optionalScrollWorkspaceSwitchDeadTimeId = 0;
             }
+            resetScrollDelta();
         };
 
         if (isEnabled())
@@ -1521,8 +1607,13 @@ const DockedDash = GObject.registerClass({
             if (Main.overview.visible)
                 return false;
 
+            // Consume scroll events during dead time so they don't leak underneath.
+            if (this._optionalScrollWorkspaceSwitchDeadTimeId)
+                return Clutter.EVENT_STOP;
+
             const activeWs = global.workspace_manager.get_active_workspace();
             let direction = null;
+            let isSmooth = false;
 
             let prevDirection, nextDirection;
             if (global.workspace_manager.layout_columns > global.workspace_manager.layout_rows) {
@@ -1544,72 +1635,88 @@ const DockedDash = GObject.registerClass({
                 direction = nextDirection;
                 break;
             case Clutter.ScrollDirection.SMOOTH: {
-                const [dx_, dy] = event.get_scroll_delta();
-                if (dy < 0)
+                isSmooth = true;
+                const [dx, dy] = event.get_scroll_delta();
+                const stepDelta = Math.abs(dx) > Math.abs(dy) && this.isHorizontal ? dx : dy;
+                this._scrollWsDelta = (this._scrollWsDelta ?? 0) + stepDelta;
+                if (this._scrollWsDelta <= -0.75) {
                     direction = prevDirection;
-                else if (dy > 0)
+                } else if (this._scrollWsDelta >= 0.75) {
                     direction = nextDirection;
+                } else if (event.get_scroll_finish_flags?.() &&
+                    event.get_scroll_finish_flags() !== Clutter.ScrollFinishFlags.NONE) {
+                    resetScrollDelta();
+                } else {
+                    if (this._scrollWsResetTimeoutId)
+                        GLib.source_remove(this._scrollWsResetTimeoutId);
+                    this._scrollWsResetTimeoutId = GLib.timeout_add(
+                        GLib.PRIORITY_DEFAULT, 300, () => {
+                            this._scrollWsResetTimeoutId = 0;
+                            this._scrollWsDelta = 0;
+                            return GLib.SOURCE_REMOVE;
+                        });
+                }
             }
                 break;
             }
 
-            if (direction) {
-                // Prevent scroll events from triggering too many workspace switches
-                // by adding a 250ms dead time between each scroll event.
-                // Useful on laptops when using a touch pad.
+            if (!direction)
+                return isSmooth ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
 
-                // During the deadtime do nothing
-                if (this._optionalScrollWorkspaceSwitchDeadTimeId) {
-                    return false;
-                } else {
-                    this._optionalScrollWorkspaceSwitchDeadTimeId = GLib.timeout_add(
-                        GLib.PRIORITY_DEFAULT, 250, () => {
-                            this._optionalScrollWorkspaceSwitchDeadTimeId = 0;
-                            return GLib.SOURCE_REMOVE;
-                        });
-                }
+            const hasWorkspaceGrid = global.workspace_manager.workspace_grid !== undefined;
+            let ws = hasWorkspaceGrid ? null : activeWs.get_neighbor(direction);
 
-                let ws;
-
-                ws = activeWs.get_neighbor(direction);
-
-                if (!Main.wm._workspaceSwitcherPopup) {
-                    // Support Workspace Grid extension showing their custom
-                    // Grid Workspace Switcher
-                    if (global.workspace_manager.workspace_grid !== undefined) {
-                        Main.wm._workspaceSwitcherPopup =
-                            global.workspace_manager.workspace_grid.getWorkspaceSwitcherPopup();
-                    } else {
-                        Main.wm._workspaceSwitcherPopup = new WorkspaceSwitcherPopup.WorkspaceSwitcherPopup();
-                        this._workspaceSwitcherPopup = Main.wm._workspaceSwitcherPopup;
-
-                        this._signalsHandler.add(Main.wm._workspaceSwitcherPopup, 'destroy', actor => {
-                            delete this._workspaceSwitcherPopup;
-                            if (Main.wm._workspaceSwitcherPopup === actor)
-                                delete Main.wm._workspaceSwitcherPopup;
-                        });
-                    }
-                }
-                // Set the actor non reactive, so that it doesn't prevent the
-                // clicks events from reaching the dash actor. I can't see a reason
-                // why it should be reactive.
-                if (Main.wm._workspaceSwitcherPopup)
-                    Main.wm._workspaceSwitcherPopup.reactive = false;
-
-                // If Workspace Grid is installed, let them handle the scroll behavior.
-                if (global.workspace_manager.workspace_grid !== undefined)
-                    ws = global.workspace_manager.workspace_grid.actionMoveWorkspace(direction);
-                else
-                    Main.wm.actionMoveWorkspace(ws);
-
-                // Do not show workspaceSwitcher in overview
-                if (!Main.overview.visible && Main.wm._workspaceSwitcherPopup)
-                    Main.wm._workspaceSwitcherPopup.display(ws.index());
-
-                return true;
-            } else {
-                return false;
+            if (!hasWorkspaceGrid && (!ws || ws === activeWs)) {
+                resetScrollDelta();
+                return Clutter.EVENT_STOP;
             }
+
+            resetScrollDelta();
+
+            // Prevent scroll events from triggering too many workspace switches
+            // by adding a 250ms dead time between each scroll event.
+            // Useful on laptops when using a touch pad.
+            this._optionalScrollWorkspaceSwitchDeadTimeId = GLib.timeout_add(
+                GLib.PRIORITY_DEFAULT, 250, () => {
+                    this._optionalScrollWorkspaceSwitchDeadTimeId = 0;
+                    this._scrollWsDelta = 0;
+                    return GLib.SOURCE_REMOVE;
+                });
+
+            if (!Main.wm._workspaceSwitcherPopup) {
+                // Support Workspace Grid extension showing their custom
+                // Grid Workspace Switcher
+                if (hasWorkspaceGrid) {
+                    Main.wm._workspaceSwitcherPopup =
+                        global.workspace_manager.workspace_grid.getWorkspaceSwitcherPopup();
+                } else {
+                    Main.wm._workspaceSwitcherPopup = new WorkspaceSwitcherPopup.WorkspaceSwitcherPopup();
+                    this._workspaceSwitcherPopup = Main.wm._workspaceSwitcherPopup;
+
+                    this._signalsHandler.add(Main.wm._workspaceSwitcherPopup, 'destroy', actor => {
+                        delete this._workspaceSwitcherPopup;
+                        if (Main.wm._workspaceSwitcherPopup === actor)
+                            delete Main.wm._workspaceSwitcherPopup;
+                    });
+                }
+            }
+            // Set the actor non reactive, so that it doesn't prevent the
+            // clicks events from reaching the dash actor. I can't see a reason
+            // why it should be reactive.
+            if (Main.wm._workspaceSwitcherPopup)
+                Main.wm._workspaceSwitcherPopup.reactive = false;
+
+            // If Workspace Grid is installed, let them handle the scroll behavior.
+            if (hasWorkspaceGrid)
+                ws = global.workspace_manager.workspace_grid.actionMoveWorkspace(direction);
+            else
+                Main.wm.actionMoveWorkspace(ws);
+
+            // Do not show workspaceSwitcher in overview
+            if (!Main.overview.visible && Main.wm._workspaceSwitcherPopup)
+                Main.wm._workspaceSwitcherPopup.display(ws.index());
+
+            return Clutter.EVENT_STOP;
         };
     }
 
