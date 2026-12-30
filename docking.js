@@ -1938,8 +1938,7 @@ export class DockManager {
         this._notificationsMonitor = new NotificationsMonitor.NotificationsMonitor();
         this._windowTracker = Shell.WindowTracker.get_default();
 
-        const needsRemoteModel = () =>
-            !this._notificationsMonitor.dndMode && this._settings.showIconsEmblems;
+        const needsRemoteModel = () => this._settings.showIconsEmblems;
 
         const ensureRemoteModel = () => {
             const shouldHaveRemoteModel = needsRemoteModel();

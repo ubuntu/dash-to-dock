@@ -76,8 +76,7 @@ export class AppIconIndicator {
         else
             ({runningIndicatorStyle} = settings);
 
-        if (settings.showIconsEmblems &&
-            !Docking.DockManager.getDefault().notificationsMonitor.dndMode) {
+        if (settings.showIconsEmblems && Docking.DockManager.getDefault().remoteModel) {
             const unityIndicator = new UnityIndicator(source);
             this._indicators.push(unityIndicator);
         }
@@ -428,6 +427,19 @@ class RunningIndicatorDots extends RunningIndicatorBase {
             }
         }
 
+        // Dim unfocused running app indicators without mutating shared theme colors
+        if (this._source.running && !this._source.focused && this._bodyColor) {
+            const Color = Clutter.Color ?? Cogl.Color;
+            const {alpha} = this._bodyColor;
+            if (typeof this._bodyColor.copy === 'function') {
+                this._bodyColor = this._bodyColor.copy();
+            } else {
+                const {red, green, blue} = this._bodyColor;
+                [, this._bodyColor] = Color.from_string(`rgb(${red}, ${green}, ${blue})`);
+            }
+            this._bodyColor.alpha = Math.round(alpha * 0.7);
+        }
+
         // Define the radius as an arbitrary size, but keep large enough to account
         // for the drawing of the border.
         this._radius = Math.max(this._width / 22, this._borderWidth / 2);
@@ -748,18 +760,6 @@ class RunningIndicatorDot extends RunningIndicatorDots {
  * Unity like notification and progress indicators
  */
 export class UnityIndicator extends IndicatorBase {
-    static defaultProgressBar = {
-        // default values for the progress bar itself
-        background: {
-            colorStart: {red: 204, green: 204, blue: 204, alpha: 255},
-            colorEnd: null,
-        },
-        border: {
-            colorStart: {red: 230, green: 230, blue: 230, alpha: 255},
-            colorEnd: null,
-        },
-    };
-
     static defaultProgressBarTrack = {
         // default values for the progress bar track
         background: {
@@ -784,6 +784,7 @@ export class UnityIndicator extends IndicatorBase {
         const {remoteModel, notificationsMonitor} = Docking.DockManager.getDefault();
         const remoteEntry = remoteModel.lookupById(this._source.app.id);
         this._remoteEntry = remoteEntry;
+        this._remoteUrgent = false;
 
         this._signalsHandler.add([
             remoteEntry,
@@ -807,10 +808,23 @@ export class UnityIndicator extends IndicatorBase {
             'changed',
             () => this._updateNotificationsCount(),
         ], [
+            notificationsMonitor,
+            'state-changed',
+            () => this._onNotificationsMonitorStateChanged(),
+        ], [
             this._source,
             'style-changed',
             () => this._updateIconStyle(),
         ]);
+
+        const stSettings = St.Settings.get();
+        if ('accent_color' in stSettings) {
+            this._signalsHandler.add(
+                stSettings,
+                'notify::accent-color',
+                () => this._updateProgressOverlay()
+            );
+        }
 
         this._updateNotificationsCount();
         this.setProgress(this._remoteEntry.progress_visible
@@ -832,11 +846,19 @@ export class UnityIndicator extends IndicatorBase {
     }
 
     _updateNotificationBadgeStyle() {
+        if (!this._notificationBadgeBin)
+            return;
+
+        if (this._notificationCount > 0) {
+            this._notificationBadgeBin.child.text =
+                this._notificationBadgeCountToText(this._notificationCount);
+        }
+
         const themeContext = St.ThemeContext.get_for_stage(global.stage);
         const fontDesc = themeContext.get_font();
         const defaultFontSize = fontDesc.get_size() / 1024;
         let fontSize = defaultFontSize * 0.9;
-        const {iconSize} = Main.overview.dash;
+        const iconSize = this._source.icon?.iconSize || Main.overview.dash.iconSize;
         const defaultIconSize = Docking.DockManager.settings.get_default_value(
             'dash-max-icon-size').unpack();
 
@@ -863,6 +885,9 @@ export class UnityIndicator extends IndicatorBase {
     }
 
     _notificationBadgeCountToText(count) {
+        if ((this._source.icon?.iconSize || 48) <= 32 && count > 99)
+            return '99+';
+
         if (count <= 9999) {
             return count.toString();
         } else if (count < 1e5) {
@@ -883,6 +908,11 @@ export class UnityIndicator extends IndicatorBase {
         }
     }
 
+    _onNotificationsMonitorStateChanged() {
+        this._updateNotificationsCount();
+        this.setUrgent(this._remoteUrgent);
+    }
+
     _updateNotificationsCount() {
         this._setNotificationCount(this.notificationsCount);
     }
@@ -893,13 +923,16 @@ export class UnityIndicator extends IndicatorBase {
     }
 
     get notificationsCount() {
+        const {notificationsMonitor} = Docking.DockManager.getDefault();
+        if (notificationsMonitor.dndMode)
+            return 0;
+
         const remoteCount = this._remoteCount;
 
         if (remoteCount > 0 &&
             Docking.DockManager.settings.applicationCounterOverridesNotifications)
             return remoteCount;
 
-        const {notificationsMonitor} = Docking.DockManager.getDefault();
         const notificationsCount = notificationsMonitor.getAppNotificationsCount(
             this._source.app.id);
 
@@ -949,6 +982,7 @@ export class UnityIndicator extends IndicatorBase {
     }
 
     _setNotificationCount(count) {
+        this._notificationCount = count;
         if (count > 0) {
             const text = this._notificationBadgeCountToText(count);
             this._updateNotificationsBadge(text);
@@ -993,6 +1027,38 @@ export class UnityIndicator extends IndicatorBase {
 
     _updateProgressOverlay() {
         this._progressOverlayArea?.queue_repaint();
+    }
+
+    _getDefaultProgressBar() {
+        const themeContext = St.ThemeContext.get_for_stage(global.stage);
+        let accentColor = null;
+        if (typeof themeContext.get_accent_color === 'function') {
+            try {
+                [accentColor] = themeContext.get_accent_color();
+            } catch {
+                accentColor = null;
+            }
+        }
+
+        const color = accentColor
+            ? {
+                red: accentColor.red,
+                green: accentColor.green,
+                blue: accentColor.blue,
+                alpha: accentColor.alpha,
+            }
+            : {red: 255, green: 255, blue: 255, alpha: 255};
+
+        return {
+            background: {
+                colorStart: color,
+                colorEnd: null,
+            },
+            border: {
+                colorStart: color,
+                colorEnd: null,
+            },
+        };
     }
 
     _readGradientData(node, elementName, defaultValues) {
@@ -1097,7 +1163,7 @@ export class UnityIndicator extends IndicatorBase {
 
         const progressBar = this._readElementData(node,
             '-progress-bar',
-            UnityIndicator.defaultProgressBar);
+            this._getDefaultProgressBar());
 
         // Draw the track
         let lineWidth = baseLineWidth * progressBarTrack.lineWidth;
@@ -1154,11 +1220,15 @@ export class UnityIndicator extends IndicatorBase {
     }
 
     setUrgent(urgent) {
-        if (urgent || this._isUrgent !== undefined)
-            this._source.urgent = urgent;
+        this._remoteUrgent = Boolean(urgent);
+        const {dndMode} = Docking.DockManager.getDefault()?.notificationsMonitor ?? {};
+        const effectiveUrgent = this._remoteUrgent && !dndMode;
 
-        if (urgent)
-            this._isUrgent = urgent;
+        if (effectiveUrgent || this._isUrgent !== undefined)
+            this._source.urgent = effectiveUrgent;
+
+        if (effectiveUrgent)
+            this._isUrgent = effectiveUrgent;
         else
             delete this._isUrgent;
 

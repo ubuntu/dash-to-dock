@@ -240,7 +240,7 @@ $dock_style_modes: null, shrink, extended, extended-shrink;
                 }
 
                 > StButton {
-                    transition-duration: 250;
+                    transition-duration: 250ms;
                     background-size: contain;
                 }
             }
@@ -264,20 +264,17 @@ $dock_style_modes: null, shrink, extended, extended-shrink;
     }
 }
 
-.dash-item-container .overview-tile .overview-icon,
-.dash-item-container .show-apps .overview-icon {
-    background-color: rgba(255,255,255,0);
-}
+#dashtodockContainer {
+    .dash-item-container .overview-tile .overview-icon,
+    .dash-item-container .show-apps .overview-icon {
+        background-color: rgba(255,255,255,0);
+    }
 
-.dash-item-container .overview-tile:hover .overview-icon,
-.dash-item-container .overview-tile.focused .overview-icon,
-.dash-item-container .show-apps:hover .overview-icon {
-    background-color: $remark_color;
-}
-
-.dash-item-container .overview-tile .app-grid-running-dot {
-    margin-bottom: $dash_padding_gnome - 4px;
-    offset-y: -$dash_padding + $dash_edge_offset;
+    .dash-item-container .overview-tile:hover .overview-icon,
+    .dash-item-container .overview-tile.focused .overview-icon,
+    .dash-item-container .show-apps:hover .overview-icon {
+        background-color: $remark_color;
+    }
 }
 
 @each $side in $dock_sides {
@@ -427,8 +424,6 @@ $dock_style_modes: null, shrink, extended, extended-shrink;
      */
     -progress-bar-track-background: rgba(0, 0, 0, 0.45);
     -progress-bar-track-border: rgba(0, 0, 0, 0.7);
-    -progress-bar-background: rgba(255, 255, 255, 1.0);
-    -progress-bar-border: rgba(255, 255, 255, 1.0);
 }
 
 #overview,
@@ -482,13 +477,37 @@ $dock_style_modes: null, shrink, extended, extended-shrink;
 #dashtodockContainer .notification-badge,
 .overview-tile .notification-badge,
 .icon-grid .notification-badge {
-    color: rgba(255, 255, 255, 1);
-    background-color: rgba(255, 0, 0, 1);
-    padding: 0.2em 0.5em;
-    border-radius: 1em;
+    color: #ffffff;
+    background-color: #e01b24;
+    min-width: 0.9em;
+    padding: 0.15em 0.32em;
+    border-radius: 99px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     font-weight: bold;
     text-align: center;
     margin: 2px;
+}
+
+.dashtodock-app-well-preview-menu-item {
+    border-radius: 12px;
+    transition-duration: 150ms;
+
+    &.focused {
+        background-color: rgba(255, 255, 255, 0.12);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+    }
+
+    &.minimized .dashtodock-preview-clone {
+        opacity: 0.65;
+    }
+
+    .dashtodock-preview-badge {
+        font-size: 0.8em;
+        padding: 0.1em 0.45em;
+        border-radius: 99px;
+        background-color: rgba(0, 0, 0, 0.55);
+        color: rgba(255, 255, 255, 0.9);
+    }
 }
 
 #dashtodockPreviewSeparator.popup-separator-menu-item-horizontal {

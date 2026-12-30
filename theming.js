@@ -66,10 +66,19 @@ export class ThemeManager {
             this._onOverviewHiding.bind(this),
         ]);
 
+        const themeContext = St.ThemeContext.get_for_stage(global.stage);
         this._signalsHandler.addWithLabel(Labels.THEME_CHANGED,
-            St.ThemeContext.get_for_stage(global.stage), 'changed',
+            themeContext, 'changed',
             () => this._queueUpdateCustomTheme(),
             Utils.SignalsHandlerFlags.CONNECT_AFTER);
+
+        const stSettings = St.Settings.get();
+        if ('accent_color' in stSettings) {
+            this._signalsHandler.addWithLabel(Labels.THEME_CHANGED,
+                stSettings, 'notify::accent-color',
+                () => this._queueUpdateCustomTheme(),
+                Utils.SignalsHandlerFlags.CONNECT_AFTER);
+        }
 
         const maybeUpdateCustomTheme = () => {
             if (this._actor.mapped) {

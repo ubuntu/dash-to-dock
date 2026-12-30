@@ -189,7 +189,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
 
             if (this.urgent) {
                 if (Docking.DockManager.settings.danceUrgentApplications &&
-                    notificationsMonitor.enabled) {
+                    !notificationsMonitor.dndMode) {
                     icon.set_pivot_point(0.5, 0.5);
                     this.iconAnimator.addAnimation(icon, 'wiggle');
                 }
