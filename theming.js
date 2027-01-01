@@ -30,6 +30,7 @@ const TransparencyMode = {
 const Labels = Object.freeze({
     TRANSPARENCY: Symbol('transparency'),
     THEME_CHANGED: Symbol('theme-changed'),
+    SETTINGS: Symbol('settings'),
 });
 
 export const PositionStyleClass = Object.freeze([
@@ -209,8 +210,11 @@ export class ThemeManager {
                 return;
             }
 
-            if (settings.transparencyMode === TransparencyMode.FIXED) {
+            if (settings.transparencyMode === TransparencyMode.FIXED)
                 newAlpha = settings.backgroundOpacity;
+
+            if (settings.transparencyMode === TransparencyMode.FIXED ||
+                settings.transparencyMode === TransparencyMode.DEFAULT) {
                 this._customizedBackground =
                     `rgba(${color.red}, ${color.green}, ${color.blue}, ${newAlpha})`;
             } else {
@@ -292,11 +296,12 @@ export class ThemeManager {
         // We're copying border and corner styles to left border and top-left
         // corner, also removing bottom border and bottom-right corner styles
         let borderMissingStyle = '';
+        const rtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
 
-        if (this._rtl && (position !== St.Side.RIGHT)) {
+        if (rtl && (position !== St.Side.RIGHT)) {
             borderMissingStyle = `border-right: ${borderWidth}px solid ${
                 borderColor.to_string()};`;
-        } else if (!this._rtl && (position !== St.Side.LEFT)) {
+        } else if (!rtl && (position !== St.Side.LEFT)) {
             borderMissingStyle = `border-left: ${borderWidth}px solid ${
                 borderColor.to_string()};`;
         }
@@ -332,11 +337,11 @@ export class ThemeManager {
             'background-color',
             'apply-custom-theme',
             'custom-theme-shrink',
-            'custom-theme-running-dots',
+            'running-indicator-style',
             'extend-height',
             'force-straight-corner'];
 
-        this._signalsHandler.addWithLabel(Labels.THEME_CHANGED, ...keys.map(key => [
+        this._signalsHandler.addWithLabel(Labels.SETTINGS, ...keys.map(key => [
             Docking.DockManager.settings,
             `changed::${key}`,
             () => this.updateCustomTheme(),
@@ -380,9 +385,7 @@ class Transparency {
         // although it should never happen
         this.disable();
 
-        this._base_actor_style = this._actor.get_style();
-        if (!this._base_actor_style)
-            this._base_actor_style = '';
+        this._base_actor_style = this._backgroundActor.get_style() || '';
 
 
         this._signalsHandler.addWithLabel(Labels.TRANSPARENCY, [
@@ -412,13 +415,10 @@ class Transparency {
             // An irrelevant window actor ('Gnome-shell') produces an error when the signals are
             // disconnected, therefore do not add signals to it.
             return child instanceof Meta.WindowActor &&
-                   child.get_meta_window().get_wm_class() !== 'Gnome-shell';
+                   child.get_meta_window()?.get_wm_class() !== 'Gnome-shell';
         }).forEach(function (win) {
             this._onWindowActorAdded(null, win);
         }, this);
-
-        if (this._actor.get_stage())
-            this._updateSolidStyle();
 
         this._updateStyles();
         this._updateSolidStyle();
@@ -437,6 +437,9 @@ class Transparency {
             });
         }
         this._trackedWindows.clear();
+        this._dockActor.remove_style_class_name('opaque');
+        this._dockActor.remove_style_class_name('transparent');
+        delete this._isNear;
 
         this.emit('transparency-disabled');
     }
@@ -447,6 +450,10 @@ class Transparency {
     }
 
     _onWindowActorAdded(container, metaWindowActor) {
+        if (!(metaWindowActor instanceof Meta.WindowActor) ||
+            metaWindowActor.get_meta_window()?.get_wm_class() === 'Gnome-shell')
+            return;
+
         const signalIds = [];
         ['notify::allocation', 'notify::visible'].forEach(s => {
             signalIds.push(metaWindowActor.connect(s, this._updateSolidStyle.bind(this)));
@@ -467,6 +474,10 @@ class Transparency {
 
     _updateSolidStyle() {
         const isNear = this._dockIsNear();
+        if (this._isNear === isNear)
+            return;
+
+        this._isNear = isNear;
         if (isNear) {
             this._backgroundActor.set_style(this._opaque_style);
             this._dockActor.remove_style_class_name('transparent');
@@ -535,6 +546,7 @@ class Transparency {
 
     _updateStyles() {
         this._getAlphas();
+        delete this._isNear;
 
         this._transparent_style = `${this._base_actor_style
         }background-color: rgba(${
@@ -571,6 +583,7 @@ class Transparency {
         this._opaqueAlphaBorder = themeNode.get_border_color(0).alpha / 255;
         this._opaqueTransition = themeNode.get_transition_duration();
 
+        dummyObject.remove_style_class_name('dummy-opaque');
         dummyObject.add_style_class_name('dummy-transparent');
         themeNode = dummyObject.get_theme_node();
         this._transparentAlpha = themeNode.get_background_color().alpha / 255;
@@ -578,6 +591,7 @@ class Transparency {
         this._transparentTransition = themeNode.get_transition_duration();
 
         Main.uiGroup.remove_child(dummyObject);
+        dummyObject.destroy();
 
         const {settings} = Docking.DockManager;
 

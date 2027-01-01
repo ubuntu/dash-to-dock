@@ -865,12 +865,12 @@
                                 <property name="value_pos">right</property>
                                 <!-- <signal name="format-value" handler="preview_size_scale_format_value_cb" /> -->
                                 <signal name="value-changed" handler="preview_size_scale_value_changed_cb" />
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">0</property>
+                                </layout>
                               </object>
                             </child>
-                            <layout>
-                              <property name="column">0</property>
-                              <property name="row">1</property>
-                            </layout>
                           </object>
                         </child>
                       </object>
@@ -1138,27 +1138,6 @@
                               </object>
                             </child>
                             <child>
-                              <object class="GtkCheckButton" id="application_button_animation_button">
-                                <style>
-                                <class name="text-button"/>
-                                </style>
-                                <property name="margin_top">3</property>
-                                <child>
-                                  <object class="GtkLabel" id="label3">
-                                    <property name="can_focus">0</property>
-                                    <property name="halign">start</property>
-                                    <property name="label" translatable="yes">Animate &lt;i&gt;Show Applications&lt;/i&gt;</property>
-                                    <property name="use_markup">1</property>
-                                  </object>
-                                </child>
-                                <layout>
-                                  <property name="column">0</property>
-                                  <property name="row">3</property>
-                                  <property name="column-span">2</property>
-                                </layout>
-                              </object>
-                            </child>
-                            <child>
                               <object class="GtkCheckButton" id="show_apps_always_in_the_edge">
                                 <style>
                                   <class name="text-button"/>
@@ -1174,7 +1153,7 @@
                                 </child>
                                 <layout>
                                   <property name="column">0</property>
-                                  <property name="row">4</property>
+                                  <property name="row">3</property>
                                   <property name="column-span">2</property>
                                 </layout>
                               </object>
@@ -1692,6 +1671,7 @@
                                       <item translatable="yes">Focus or app spread</item>
                                       <item translatable="yes">Focus, minimize or show previews</item>
                                       <item translatable="yes">Focus, minimize or app spread</item>
+                                      <item translatable="yes">Quit</item>
                                     </items>
                                   </object>
                                 </child>
@@ -1924,6 +1904,8 @@
                           </object>
                         </property>
                       </object>
+                    </child>
+                    <child>
                       <object class="GtkListBoxRow">
                         <property name="width_request">100</property>
                         <property name="height_request">80</property>
@@ -1969,59 +1951,65 @@
                   <object class="GtkBox">
                     <property name="orientation">vertical</property>
                     <child>
-                      <object class="GtkListBoxRow">
-                        <property name="child">
-                          <object class="GtkGrid" id="buitin_theme">
-                            <property name="can_focus">0</property>
-                            <property name="margin_start">12</property>
-                            <property name="margin_end">12</property>
-                            <property name="margin_top">12</property>
-                            <property name="margin_bottom">12</property>
-                            <property name="column_spacing">32</property>
-                            <child>
-                              <object class="GtkLabel" id="builtin_theme_description">
+                      <object class="GtkListBox">
+                        <property name="can_focus">0</property>
+                        <property name="selection_mode">none</property>
+                        <child>
+                          <object class="GtkListBoxRow">
+                            <property name="child">
+                              <object class="GtkGrid" id="buitin_theme">
                                 <property name="can_focus">0</property>
-                                <property name="hexpand">1</property>
-                                <property name="halign">start</property>
-                                <property name="label" translatable="yes">Few customizations meant to integrate the dock with the default GNOME theme. Alternatively, specific options can be enabled below.</property>
-                                <property name="wrap">1</property>
-                                <property name="xalign">0</property>
+                                <property name="margin_start">12</property>
+                                <property name="margin_end">12</property>
+                                <property name="margin_top">12</property>
+                                <property name="margin_bottom">12</property>
+                                <property name="column_spacing">32</property>
+                                <child>
+                                  <object class="GtkLabel" id="builtin_theme_description">
+                                    <property name="can_focus">0</property>
+                                    <property name="hexpand">1</property>
+                                    <property name="halign">start</property>
+                                    <property name="label" translatable="yes">Few customizations meant to integrate the dock with the default GNOME theme. Alternatively, specific options can be enabled below.</property>
+                                    <property name="wrap">1</property>
+                                    <property name="xalign">0</property>
 
-                                <style>
-                                  <class name="dim-label"/>
-                                </style>
-                                <layout>
-                                  <property name="column">0</property>
-                                  <property name="row">1</property>
-                                </layout>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkLabel" id="builtin_theme_label">
-                                <property name="can_focus">0</property>
-                                <property name="hexpand">1</property>
-                                <property name="halign">start</property>
-                                <property name="label" translatable="yes">Use built-in theme</property>
+                                    <style>
+                                      <class name="dim-label"/>
+                                    </style>
+                                    <layout>
+                                      <property name="column">0</property>
+                                      <property name="row">1</property>
+                                    </layout>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="builtin_theme_label">
+                                    <property name="can_focus">0</property>
+                                    <property name="hexpand">1</property>
+                                    <property name="halign">start</property>
+                                    <property name="label" translatable="yes">Use built-in theme</property>
 
-                                <layout>
-                                  <property name="column">0</property>
-                                  <property name="row">0</property>
-                                </layout>
+                                    <layout>
+                                      <property name="column">0</property>
+                                      <property name="row">0</property>
+                                    </layout>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkSwitch" id="builtin_theme_switch">
+                                    <property name="halign">end</property>
+                                    <property name="valign">center</property>
+                                    <layout>
+                                      <property name="column">1</property>
+                                      <property name="row">0</property>
+                                      <property name="row-span">2</property>
+                                    </layout>
+                                  </object>
+                                </child>
                               </object>
-                            </child>
-                            <child>
-                              <object class="GtkSwitch" id="builtin_theme_switch">
-                                <property name="halign">end</property>
-                                <property name="valign">center</property>
-                                <layout>
-                                  <property name="column">1</property>
-                                  <property name="row">0</property>
-                                  <property name="row-span">2</property>
-                                </layout>
-                              </object>
-                            </child>
+                            </property>
                           </object>
-                        </property>
+                        </child>
                       </object>
                     </child>
                     <child>
@@ -2314,7 +2302,7 @@
         <property name="position">4</property>
         <property name="child">
           <object class="GtkBox" id="about">
-            <property name="visible">0</property>
+            <property name="visible">1</property>
             <property name="can_focus">0</property>
             <property name="margin_top">24</property>
             <property name="margin_bottom">24</property>
@@ -2325,7 +2313,6 @@
             <child>
               <object class="GtkImage" id="logo">
                 <property name="can_focus">0</property>
-                <property name="file">./media/logo.svg</property>
               </object>
             </child>
             <child>
