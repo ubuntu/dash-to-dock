@@ -4,4 +4,5 @@ appIcons.js
 appIconIndicators.js
 appIconsDecorator.js
 locations.js
+windowPreview.js
 Settings.ui

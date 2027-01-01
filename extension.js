@@ -15,8 +15,10 @@ export default class DashToDockExtension extends Extension.Extension {
     }
 
     disable() {
-        global.disconnect(this._shutdownID);
-        delete this._shutdownID;
+        if (this._shutdownID) {
+            global.disconnect(this._shutdownID);
+            delete this._shutdownID;
+        }
         dockManager?.destroy();
         dockManager = null;
     }

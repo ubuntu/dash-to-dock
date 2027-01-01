@@ -80,10 +80,8 @@ class DockDashItemContainer extends Dash.DashItemContainer {
             duration: animate ? DASH_ANIMATION_TIME : 0,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
-                // when the animation is ended, we simulate
-                // a hover to gain back focus and unblur the
-                // background
-                this.set_hover(true);
+                // Sync hover so the icon unblurs without sticking hovered.
+                this.sync_hover();
             },
         });
     }
@@ -98,8 +96,8 @@ const DockDashIconsVerticalLayout = GObject.registerClass(
         }
 
         vfunc_get_preferred_height(container, forWidth) {
-            const [natHeight] = super.vfunc_get_preferred_height(container, forWidth);
-            return [natHeight, 0];
+            const [, natHeight] = super.vfunc_get_preferred_height(container, forWidth);
+            return [0, natHeight];
         }
     });
 
@@ -344,10 +342,7 @@ export const DockDash = GObject.registerClass({
             delete this._requiresVisibilityTimeout;
         }
 
-        if (this._ensureActorVisibilityTimeoutId) {
-            GLib.source_remove(this._ensureActorVisibilityTimeoutId);
-            delete this._ensureActorVisibilityTimeoutId;
-        }
+        this._clearEnsureItemVisibility();
 
         if (this._showLabelTimeoutId) {
             GLib.source_remove(this._showLabelTimeoutId);
@@ -419,8 +414,11 @@ export const DockDash = GObject.registerClass({
                 });
             }
 
-            ret = Dash.Dash.prototype.handleDragOver.call(this, source, actor, y, x, time);
-            propertyInjections.destroy();
+            try {
+                ret = Dash.Dash.prototype.handleDragOver.call(this, source, actor, y, x, time);
+            } finally {
+                propertyInjections.destroy();
+            }
 
             if (ret === DND.DragMotionResult.CONTINUE)
                 return ret;
@@ -428,17 +426,6 @@ export const DockDash = GObject.registerClass({
             if (this._dragPlaceholder) {
                 this._dragPlaceholder.child.set_width(this.iconSize / 2);
                 this._dragPlaceholder.child.set_height(this.iconSize);
-
-                let pos = this._dragPlaceholderPos;
-                if (this._isHorizontal &&
-                    Clutter.get_default_text_direction() === Clutter.TextDirection.RTL)
-                    pos = this._box.get_children() - 1 - pos;
-
-                if (pos !== this._dragPlaceholderPos) {
-                    this._dragPlaceholderPos = pos;
-                    this._box.set_child_at_index(this._dragPlaceholder,
-                        this._dragPlaceholderPos);
-                }
             }
         }
 
@@ -481,13 +468,11 @@ export const DockDash = GObject.registerClass({
         // reset timeout to avid conflicts with the mousehover event
         this._ensureItemVisibility(null);
 
-        // Skip to avoid double events mouse
-        if (event.get_scroll_direction() !== Clutter.ScrollDirection.SMOOTH)
+        // Skip pointer-emulated events so smooth scrolls don't double-fire.
+        if (event.is_pointer_emulated?.())
             return Clutter.EVENT_STOP;
 
-
-        let adjustment, delta = 0;
-
+        let adjustment;
         if (this._isHorizontal) {
             adjustment = this._scrollView.get_hadjustment?.() ??
                 this._scrollView.get_hscroll_bar().get_adjustment();
@@ -497,12 +482,28 @@ export const DockDash = GObject.registerClass({
         }
 
         const increment = adjustment.step_increment;
-        const [dx, dy] = event.get_scroll_delta();
+        let delta = 0;
 
-        if (this._isHorizontal)
-            delta = (Math.abs(dx) > Math.abs(dy) ? dx : dy) * increment;
-        else
-            delta = dy * increment;
+        switch (event.get_scroll_direction()) {
+        case Clutter.ScrollDirection.UP:
+        case Clutter.ScrollDirection.LEFT:
+            delta = -increment;
+            break;
+        case Clutter.ScrollDirection.DOWN:
+        case Clutter.ScrollDirection.RIGHT:
+            delta = Number(increment);
+            break;
+        case Clutter.ScrollDirection.SMOOTH: {
+            const [dx, dy] = event.get_scroll_delta();
+            if (this._isHorizontal)
+                delta = (Math.abs(dx) > Math.abs(dy) ? dx : dy) * increment;
+            else
+                delta = dy * increment;
+            break;
+        }
+        default:
+            return Clutter.EVENT_STOP;
+        }
 
         const value = adjustment.get_value();
 
@@ -515,21 +516,35 @@ export const DockDash = GObject.registerClass({
         return Clutter.EVENT_STOP;
     }
 
-    _ensureItemVisibility(actor) {
-        if (actor?.hover) {
-            const destroyId =
-                actor.connect('destroy', () => this._ensureItemVisibility(null));
-            this._ensureActorVisibilityTimeoutId = GLib.timeout_add(
-                GLib.PRIORITY_DEFAULT, 100, () => {
-                    actor.disconnect(destroyId);
-                    ensureActorVisibleInScrollView(this._scrollView, actor);
-                    this._ensureActorVisibilityTimeoutId = 0;
-                    return GLib.SOURCE_REMOVE;
-                });
-        } else if (this._ensureActorVisibilityTimeoutId) {
+    _clearEnsureItemVisibility() {
+        if (this._ensureActorVisibilityTimeoutId) {
             GLib.source_remove(this._ensureActorVisibilityTimeoutId);
             this._ensureActorVisibilityTimeoutId = 0;
         }
+
+        if (this._ensureActorVisibilityDestroy) {
+            const [trackedActor, destroyId] = this._ensureActorVisibilityDestroy;
+            trackedActor.disconnect(destroyId);
+            this._ensureActorVisibilityDestroy = null;
+        }
+    }
+
+    _ensureItemVisibility(actor) {
+        this._clearEnsureItemVisibility();
+
+        if (!actor?.hover)
+            return;
+
+        const destroyId =
+            actor.connect('destroy', () => this._ensureItemVisibility(null));
+        this._ensureActorVisibilityDestroy = [actor, destroyId];
+        this._ensureActorVisibilityTimeoutId = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, 100, () => {
+                this._ensureActorVisibilityTimeoutId = 0;
+                this._clearEnsureItemVisibility();
+                ensureActorVisibleInScrollView(this._scrollView, actor);
+                return GLib.SOURCE_REMOVE;
+            });
     }
 
     _createAppItem(app) {
@@ -585,6 +600,15 @@ export const DockDash = GObject.registerClass({
         // accessibleName is set at DashItemContainer.setLabelText
         appIcon.labelActor = null;
         item.setLabelText(app.get_name());
+        if (app.isTrash && app.appInfo) {
+            app.appInfo.connectObject('notify::name', () => {
+                const name = app.get_name();
+                if (name) {
+                    item.setLabelText(name);
+                    appIcon._updateAccessibleName();
+                }
+            }, item);
+        }
 
         appIcon.icon.setIconSize(this.iconSize);
         this._hookUpLabel(item, appIcon);
@@ -605,6 +629,7 @@ export const DockDash = GObject.registerClass({
             DASH_VISIBILITY_TIMEOUT, () => {
                 this._requiresVisibilityTimeout = 0;
                 this.requiresVisibility = false;
+                return GLib.SOURCE_REMOVE;
             });
     }
 
@@ -815,7 +840,7 @@ export const DockDash = GObject.registerClass({
                    actor.child._delegate.app;
         });
         // Apps currently in the dash
-        let oldApps = children.map(actor => actor.child._delegate.app);
+        const oldApps = children.map(actor => actor.child._delegate.app);
         // Apps supposed to be in the dash
         const newApps = [];
 
@@ -824,6 +849,11 @@ export const DockDash = GObject.registerClass({
             newApps.push(...Object.values(favorites));
 
         if (settings.showRunning) {
+            if (!dockManager.removables)
+                running = running.filter(app => !app.location || app.isTrash);
+            if (!dockManager.trash)
+                running = running.filter(app => !app.isTrash);
+
             // We reorder the running apps so that they don't change position on the
             // dash with every redisplay() call
 
@@ -852,16 +882,12 @@ export const DockDash = GObject.registerClass({
                 if (!newApps.includes(removable))
                     newApps.push(removable);
             });
-        } else {
-            oldApps = oldApps.filter(app => !app.location || app.isTrash);
         }
 
         if (dockManager.trash) {
             const trashApp = dockManager.trash.getApp();
             if (!newApps.includes(trashApp))
                 newApps.push(trashApp);
-        } else {
-            oldApps = oldApps.filter(app => !app.isTrash);
         }
 
         // Temporary remove the separator so that we don't compute to position icons
@@ -960,7 +986,7 @@ export const DockDash = GObject.registerClass({
         }
 
         // Update separator
-        const nFavorites = Object.keys(favorites).length;
+        const nFavorites = showFavorites ? Object.keys(favorites).length : 0;
         const nIcons = children.length + addedItems.length - removedActors.length;
         if (nFavorites > 0 && nFavorites < nIcons) {
             if (!this._separator) {

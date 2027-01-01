@@ -6,7 +6,9 @@ extends:
  - ./lint/eslintrc-shell.yml
 
 overrides:
-  - files: ./*.js
+  - files:
+      - ./*.js
+      - ./tests/*.js
     globals:
       global: readonly
       _: readonly

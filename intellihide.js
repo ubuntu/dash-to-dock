@@ -123,15 +123,19 @@ export class Intellihide {
             GLib.source_remove(this._checkOverlapTimeoutId);
             this._checkOverlapTimeoutId = 0;
         }
+        this._checkOverlapTimeoutContinue = false;
     }
 
     _windowCreated(display, metaWindow) {
+        if (!this._isEnabled)
+            return;
+
         this._addWindowSignals(metaWindow.get_compositor_private());
         this._doCheckOverlap();
     }
 
     _addWindowSignals(wa) {
-        if (!this._handledWindow(wa))
+        if (!wa || this._trackedWindows.has(wa) || !this._handledWindow(wa))
             return;
 
         this._trackedWindows.set(wa, [
@@ -202,12 +206,18 @@ export class Intellihide {
              * select a window in the secondary monitor.
              */
 
+            const activeWorkspace = global.workspace_manager.get_active_workspace();
             let topWindow = null;
-            for (let i = windows.length - 1; i >= 0; i--) {
-                const metaWin = windows[i].get_meta_window();
-                if (metaWin.get_monitor() === this._monitorIndex) {
-                    topWindow = metaWin;
-                    break;
+            if (activeWorkspace) {
+                for (let i = windows.length - 1; i >= 0; i--) {
+                    const metaWin = windows[i].get_meta_window();
+                    if (metaWin &&
+                        metaWin.get_monitor() === this._monitorIndex &&
+                        metaWin.located_on_workspace(activeWorkspace) &&
+                        metaWin.showing_on_its_workspace()) {
+                        topWindow = metaWin;
+                        break;
+                    }
                 }
             }
 
@@ -250,9 +260,7 @@ export class Intellihide {
     // Optionally skip windows of other applications
     _intellihideFilterInteresting(wa) {
         const metaWin = wa.get_meta_window();
-        const currentWorkspace = global.workspace_manager.get_active_workspace_index();
-        const workspace = metaWin.get_workspace();
-        const workspaceIndex = workspace.index();
+        const activeWorkspace = global.workspace_manager.get_active_workspace();
 
         // Depending on the intellihide mode, exclude non-relevent windows
         switch (Docking.DockManager.settings.intellihideMode) {
@@ -300,10 +308,9 @@ export class Intellihide {
             break;
         }
 
-        if (workspaceIndex === currentWorkspace && metaWin.showing_on_its_workspace())
-            return true;
-        else
-            return false;
+        return Boolean(activeWorkspace &&
+            metaWin.located_on_workspace(activeWorkspace) &&
+            metaWin.showing_on_its_workspace());
     }
 
     // Filter windows by type

@@ -20,7 +20,7 @@ import {Extension} from './dependencies/shell/extensions/extension.js';
 
 // Use __ () and N__() for the extension gettext domain, and reuse
 // the shell domain with the default _() and N_()
-const {gettext: __} = Extension;
+const {gettext: __, ngettext: N__} = Extension;
 
 const {signals: Signals} = imports;
 
@@ -288,13 +288,20 @@ export const LocationAppInfo = GObject.registerClass({
         if (customIcon) {
             const customIconFile = GLib.uri_parse_scheme(customIcon)
                 ? Gio.File.new_for_uri(customIcon) : Gio.File.new_for_path(customIcon);
-            const iconFileInfo = await customIconFile.query_info_async(
-                Gio.FILE_ATTRIBUTE_STANDARD_TYPE,
-                Gio.FileQueryInfoFlags.NONE,
-                GLib.PRIORITY_LOW, cancellable);
+            try {
+                const iconFileInfo = await customIconFile.query_info_async(
+                    Gio.FILE_ATTRIBUTE_STANDARD_TYPE,
+                    Gio.FileQueryInfoFlags.NONE,
+                    GLib.PRIORITY_LOW, cancellable);
 
-            if (iconFileInfo.get_file_type() === Gio.FileType.REGULAR)
-                icons.custom = Gio.FileIcon.new(customIconFile);
+                if (iconFileInfo.get_file_type() === Gio.FileType.REGULAR)
+                    icons.custom = Gio.FileIcon.new(customIconFile);
+            } catch (e) {
+                if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    throw e;
+                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                    logError(e, 'Impossible to load custom icon %s'.format(customIcon));
+            }
         }
 
         return icons;
@@ -617,7 +624,11 @@ class MountableVolumeAppInfo extends LocationAppInfo {
         }
     }
 
-    async launchAction(action) {
+    launchAction(action) {
+        return this._launchAction(action);
+    }
+
+    async _launchAction(action, retryCount = 0) {
         if (!this.list_actions().includes(action))
             throw new Error('Action %s is not supported by %s', action, this);
 
@@ -625,17 +636,17 @@ class MountableVolumeAppInfo extends LocationAppInfo {
         case RemovableAction.MOUNT:
             this._notifyActionError(action,
                 __('Mount operation already in progress'));
-            break;
+            return false;
 
         case RemovableAction.UNMOUNT:
             this._notifyActionError(action,
                 __('Unmount operation already in progress'));
-            break;
+            return false;
 
         case RemovableAction.EJECT:
             this._notifyActionError(action,
                 __('Eject operation already in progress'));
-            break;
+            return false;
 
         default:
             if (this._currentAction) {
@@ -656,12 +667,12 @@ class MountableVolumeAppInfo extends LocationAppInfo {
                 return true;
 
             case RemovableAction.UNMOUNT:
-                await this.mount.unmount_with_operation(Gio.MountUnmountFlags.FORCE,
+                await this.mount.unmount_with_operation(Gio.MountUnmountFlags.NONE,
                     operation.mountOp, this.cancellable);
                 return true;
 
             case RemovableAction.EJECT:
-                await removable.eject_with_operation(Gio.MountUnmountFlags.FORCE,
+                await removable.eject_with_operation(Gio.MountUnmountFlags.NONE,
                     operation.mountOp, this.cancellable);
                 return true;
 
@@ -681,10 +692,12 @@ class MountableVolumeAppInfo extends LocationAppInfo {
             if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.FAILED))
                 this._notifyActionError(action, e.message);
 
-            if (action === RemovableAction.MOUNT && this._isEncryptedMountError(e)) {
+            if (action === RemovableAction.MOUNT &&
+                this._isEncryptedMountError(e) &&
+                retryCount < 3 && !this.cancellable?.is_cancelled()) {
                 delete this._currentAction;
                 operation.close();
-                return this.launchAction(action);
+                return this._launchAction(action, retryCount + 1);
             }
 
             if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
@@ -765,6 +778,7 @@ class TrashAppInfo extends LocationAppInfo {
             cancellable,
         });
         TrashAppInfo.initPromises(this.location);
+        this._itemCount = 0;
 
         try {
             this._monitor = this.location.monitor_directory(0, this.cancellable);
@@ -778,8 +792,22 @@ class TrashAppInfo extends LocationAppInfo {
         }
         this._updateTrash();
 
-        this.connect('notify::empty', () => this._updateLocationIcon());
+        this.connect('notify::empty', () => {
+            if (this.empty)
+                this._itemCount = 0;
+            this._updateName();
+            this._updateLocationIcon();
+        });
         this.notify('empty');
+    }
+
+    _updateName() {
+        const name = !this.empty && this._itemCount > 0
+            ? N__('Trash (%d item)', 'Trash (%d items)', this._itemCount).format(
+                this._itemCount)
+            : __('Trash');
+        if (this.name !== name)
+            this.name = name;
     }
 
     destroy() {
@@ -831,37 +859,44 @@ class TrashAppInfo extends LocationAppInfo {
         this._updateTrashCancellable = cancellable;
 
         try {
-            const trashInfo = await this.location.query_info_async(
-                Gio.FILE_ATTRIBUTE_TRASH_ITEM_COUNT,
-                Gio.FileQueryInfoFlags.NONE,
-                priority, cancellable);
-            this.empty = !trashInfo.get_attribute_uint32(
-                Gio.FILE_ATTRIBUTE_TRASH_ITEM_COUNT);
-            return;
-        } catch (e) {
-            if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                logError(e, 'Impossible to get trash children from infos');
+            try {
+                const trashInfo = await this.location.query_info_async(
+                    Gio.FILE_ATTRIBUTE_TRASH_ITEM_COUNT,
+                    Gio.FileQueryInfoFlags.NONE,
+                    priority, cancellable);
+                const itemCount = trashInfo.get_attribute_uint32(
+                    Gio.FILE_ATTRIBUTE_TRASH_ITEM_COUNT);
+                this._itemCount = itemCount;
+                this.empty = !itemCount;
+                this._updateName();
+                return;
+            } catch (e) {
+                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    logError(e, 'Impossible to get trash children from infos');
+            }
+
+            if (cancellable.is_cancelled())
+                return;
+
+            try {
+                const childrenEnumerator = await this.location.enumerate_children_async(
+                    Gio.FILE_ATTRIBUTE_STANDARD_TYPE, Gio.FileQueryInfoFlags.NONE,
+                    priority, cancellable);
+                const children = await childrenEnumerator.next_files_async(1,
+                    priority, cancellable);
+                const isEmpty = !children.length;
+                this._itemCount = isEmpty ? 0 : null;
+                this.empty = isEmpty;
+                this._updateName();
+
+                await childrenEnumerator.close_async(priority, null);
+            } catch (e) {
+                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    logError(e, 'Impossible to enumerate trash children');
+            }
         } finally {
             cancellable.cancel();
-            if (this._updateIconCancellable === cancellable)
-                delete this._updateTrashCancellable;
-        }
-
-        try {
-            const childrenEnumerator = await this.location.enumerate_children_async(
-                Gio.FILE_ATTRIBUTE_STANDARD_TYPE, Gio.FileQueryInfoFlags.NONE,
-                priority, cancellable);
-            const children = await childrenEnumerator.next_files_async(1,
-                priority, cancellable);
-            this.empty = !children.length;
-
-            await childrenEnumerator.close_async(priority, null);
-        } catch (e) {
-            if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                logError(e, 'Impossible to enumerate trash children');
-        } finally {
-            cancellable.cancel();
-            if (this._updateIconCancellable === cancellable)
+            if (this._updateTrashCancellable === cancellable)
                 delete this._updateTrashCancellable;
         }
     }
@@ -1014,7 +1049,7 @@ function wrapWindowsBackedApp(shellApp) {
         },
     }, {readOnly: false});
 
-    shellApp._sources.add(GLib.idle_add(GLib.DEFAULT_PRIORITY, () => {
+    shellApp._sources.add(GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
         shellApp._updateWindows();
         shellApp._sources.delete(GLib.main_current_source().source_id);
         return GLib.SOURCE_REMOVE;

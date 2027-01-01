@@ -112,7 +112,7 @@ export class StrutsManager {
         if (extent === null)
             this.#monitors.delete(monitorIndex);
         else
-            this.#monitors.set(monitorIndex, extent);
+            this.#monitors.set(monitorIndex, Object.freeze({...extent}));
 
         this.#publish(monitorIndex);
     }

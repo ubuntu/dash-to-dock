@@ -400,6 +400,9 @@ export class ColorUtils {
         else
             h = (r - g) / c + 4;
 
+        if (h < 0)
+            h += 6;
+
         h /= 6;
         const v = M / 255;
         if (M !== 0)
@@ -676,8 +679,8 @@ export function shellAppCompare(appA, appB) {
  */
 export function shellWindowsCompare(winA, winB) {
     const activeWorkspace = global.workspaceManager.get_active_workspace();
-    const wsA = winA.get_workspace() === activeWorkspace;
-    const wsB = winB.get_workspace() === activeWorkspace;
+    const wsA = Boolean(activeWorkspace && winA.located_on_workspace(activeWorkspace));
+    const wsB = Boolean(activeWorkspace && winB.located_on_workspace(activeWorkspace));
 
     if (wsA && !wsB)
         return -1;

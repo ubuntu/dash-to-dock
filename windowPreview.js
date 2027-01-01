@@ -26,6 +26,10 @@ import {
     Utils,
 } from './imports.js';
 
+import {Extension} from './dependencies/shell/extensions/extension.js';
+
+const {gettext: __} = Extension;
+
 const PREVIEW_MAX_WIDTH = 250;
 const PREVIEW_MAX_HEIGHT = 150;
 
@@ -33,6 +37,7 @@ const PREVIEW_ANIMATION_DURATION = 250;
 const MAX_PREVIEW_GENERATION_ATTEMPTS = 15;
 
 const MENU_MARGINS = 10;
+const WINDOW_OVERLAY_FADE_TIME = Workspace.WINDOW_OVERLAY_FADE_TIME ?? 200;
 
 export class WindowPreviewMenu extends PopupMenu.PopupMenu {
     constructor(source) {
@@ -43,14 +48,9 @@ export class WindowPreviewMenu extends PopupMenu.PopupMenu {
 
         this._source = source;
         this._app = this._source.app;
-        const workArea = Main.layoutManager.getWorkAreaForMonitor(
-            this._source.monitorIndex);
-        const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
 
         this.actor.add_style_class_name('app-menu');
-        this.actor.set_style(
-            `max-width: ${Math.round(workArea.width / scaleFactor) - MENU_MARGINS}px; ` +
-            `max-height: ${Math.round(workArea.height / scaleFactor) - MENU_MARGINS}px;`);
+        this._updateMaxDimensions();
         this.actor.hide();
 
         // Chain our visibility and lifecycle to that of the source
@@ -65,6 +65,22 @@ export class WindowPreviewMenu extends PopupMenu.PopupMenu {
         this.connect('destroy', this._onDestroy.bind(this));
     }
 
+    _updateMaxDimensions() {
+        const {monitorIndex} = this._source;
+        if (!(monitorIndex >= 0 && monitorIndex < Main.layoutManager.monitors.length))
+            return;
+
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(monitorIndex);
+        if (!workArea)
+            return;
+
+        const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scaleFactor || 1;
+        const maxWidth = Math.max(0, Math.round(workArea.width / scaleFactor) - MENU_MARGINS);
+        const maxHeight = Math.max(0, Math.round(workArea.height / scaleFactor) - MENU_MARGINS);
+        this.actor.set_style(`max-width: ${maxWidth}px; max-height: ${maxHeight}px;`);
+        this._boxPointer?.updateArrowSide?.(Utils.getPosition());
+    }
+
     _redisplay() {
         if (this._previewBox)
             this._previewBox.destroy();
@@ -74,11 +90,16 @@ export class WindowPreviewMenu extends PopupMenu.PopupMenu {
     }
 
     popup() {
+        this._updateMaxDimensions();
         const windows = this._source.getInterestingWindows();
         if (windows.length > 0) {
             this._redisplay();
             this.open(BoxPointer.PopupAnimation.FULL);
-            this.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
+            const eventType = Clutter.get_current_event()?.type();
+            const openedByKeyboard = eventType === Clutter.EventType.KEY_PRESS ||
+                eventType === Clutter.EventType.KEY_RELEASE;
+            if (openedByKeyboard)
+                this.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
             this._source.emit('sync-tooltip');
         }
     }
@@ -161,9 +182,11 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
 
         switch (event.get_scroll_direction()) {
         case Clutter.ScrollDirection.UP:
+        case Clutter.ScrollDirection.LEFT:
             delta = -increment;
             break;
         case Clutter.ScrollDirection.DOWN:
+        case Clutter.ScrollDirection.RIGHT:
             delta = Number(increment);
             break;
         case Clutter.ScrollDirection.SMOOTH: {
@@ -172,6 +195,8 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
             delta += dx * increment;
             break;
         }
+        default:
+            return Clutter.EVENT_PROPAGATE;
         }
 
         adjustment.set_value(adjustment.get_value() + delta);
@@ -201,7 +226,7 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
 
         // All app windows with a static order
         const newWin = this._source.getInterestingWindows().sort((a, b) =>
-            a.get_stable_sequence() > b.get_stable_sequence());
+            a.get_stable_sequence() - b.get_stable_sequence());
 
         const addedItems = [];
         const removedActors = [];
@@ -279,7 +304,7 @@ class WindowPreviewList extends PopupMenu.PopupMenuSection {
             addedItems[i].item.show(animate);
 
         if (newWin.length < 1)
-            this._getTopMenu().close(~0);
+            this._getTopMenu()?.close(BoxPointer.PopupAnimation.FULL);
 
         // As for upstream:
         // St.ScrollView always requests space horizontally for a possible vertical
@@ -330,8 +355,13 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         super._init(params);
 
         this._window = window;
+        this._position = position;
         this._destroyId = 0;
         this._windowAddedId = 0;
+        this._windowFocusedId = 0;
+        this._windowMinimizedId = 0;
+        this._windowWorkspaceId = 0;
+        this._middleButtonPressed = false;
 
         // We don't want this: it adds spacing on the left of the item.
         this.remove_child(this._ornamentIcon);
@@ -343,7 +373,10 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         // Now we don't have to set PREVIEW_MAX_WIDTH and PREVIEW_MAX_HEIGHT as
         // preview size - that made all kinds of windows either stretched or
         // squished (aspect ratio problem)
-        this._cloneBin = new St.Bin();
+        this._cloneBin = new St.Bin({
+            style_class: 'dashtodock-preview-clone',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
 
         this._updateWindowPreviewSize();
 
@@ -352,17 +385,26 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         this._cloneBin.set_style('padding-bottom: 0.5em');
 
         const buttonLayout = Meta.prefs_get_button_layout();
+        const closeOnLeft = buttonLayout.left_buttons.includes(Meta.ButtonFunction.CLOSE);
         this.closeButton = new St.Button({
             style_class: 'window-close',
+            accessible_name: _('Close'),
             opacity: 0,
+            visible: false,
             x_expand: true,
             y_expand: true,
-            x_align: buttonLayout.left_buttons.includes(Meta.ButtonFunction.CLOSE)
-                ? Clutter.ActorAlign.START : Clutter.ActorAlign.END,
+            x_align: closeOnLeft ? Clutter.ActorAlign.START : Clutter.ActorAlign.END,
             y_align: Clutter.ActorAlign.START,
         });
         Utils.addActor(this.closeButton, new St.Icon({icon_name: 'window-close-symbolic'}));
         this.closeButton.connect('clicked', () => this._closeWindow());
+
+        this._stateBadge = new St.Label({
+            style_class: 'dashtodock-preview-badge',
+            visible: false,
+            x_align: closeOnLeft ? Clutter.ActorAlign.END : Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.START,
+        });
 
         const overlayGroup = new Clutter.Actor({
             layout_manager: new Clutter.BinLayout(),
@@ -370,18 +412,46 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         });
 
         overlayGroup.add_child(this._cloneBin);
+        overlayGroup.add_child(this._stateBadge);
         overlayGroup.add_child(this.closeButton);
 
-        const label = new St.Label({text: window.get_title()});
-        label.set_style(`max-width: ${PREVIEW_MAX_WIDTH}px`);
+        this._label = new St.Label({text: window.get_title()});
+        this._updateLabelMaxWidth();
         const labelBin = new St.Bin({
-            child: label,
+            child: this._label,
             x_align: Clutter.ActorAlign.CENTER,
         });
 
         this._windowTitleId = this._window.connect('notify::title', () => {
-            label.set_text(this._window.get_title());
+            this._label.set_text(this._window.get_title());
         });
+        this._windowFocusedId = this._window.connect('notify::appears-focused',
+            () => this._updateWindowState());
+        this._windowMinimizedId = this._window.connect('notify::minimized',
+            () => this._updateWindowState());
+        this._windowWorkspaceId = this._window.connect('workspace-changed',
+            () => this._updateWindowState());
+        this._updateWindowState();
+
+        if (!this._clickGesture) {
+            this.connect('button-press-event', (_actor, event) => {
+                if (event.get_button() !== Clutter.BUTTON_MIDDLE)
+                    return Clutter.EVENT_PROPAGATE;
+
+                this._middleButtonPressed = true;
+                return Clutter.EVENT_STOP;
+            });
+            this.connect('button-release-event', (_actor, event) => {
+                if (event.get_button() !== Clutter.BUTTON_MIDDLE)
+                    return Clutter.EVENT_PROPAGATE;
+
+                const wasPressed = this._middleButtonPressed;
+                this._middleButtonPressed = false;
+                if (wasPressed && this._windowCanClose())
+                    this._closeWindow();
+                return Clutter.EVENT_STOP;
+            });
+        }
 
         const box = new St.BoxLayout({
             reactive: true,
@@ -452,6 +522,48 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         // This gets the actual windows size for the preview
         [this._width, this._height, this._scale] = this._getWindowPreviewSize();
         this._cloneBin.set_size(this._width * this._scale, this._height * this._scale);
+        this._updateLabelMaxWidth();
+    }
+
+    _updateLabelMaxWidth() {
+        if (!this._label)
+            return;
+
+        const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scaleFactor || 1;
+        const logicalWidth = this._width && this._scale
+            ? Math.round((this._width * this._scale) / scaleFactor)
+            : PREVIEW_MAX_WIDTH;
+        const labelMaxWidth = Math.max(140, Math.min(PREVIEW_MAX_WIDTH, logicalWidth));
+        this._label.set_style(`max-width: ${labelMaxWidth}px`);
+    }
+
+    _updateWindowState() {
+        if (this._window.appears_focused)
+            this.add_style_class_name('focused');
+        else
+            this.remove_style_class_name('focused');
+
+        const isMinimized = Boolean(this._window.minimized);
+        if (isMinimized)
+            this.add_style_class_name('minimized');
+        else
+            this.remove_style_class_name('minimized');
+
+        const ws = this._window.get_workspace();
+        const activeWs = global.workspace_manager.get_active_workspace();
+        const onOtherWorkspace = Boolean(
+            ws && activeWs && ws !== activeWs && !this._window.is_on_all_workspaces?.());
+
+        if (onOtherWorkspace) {
+            /* TRANSLATORS: Short workspace badge in window preview, e.g. WS 2 */
+            this._stateBadge.set_text(__('WS %d').format(ws.index() + 1));
+            this._stateBadge.show();
+        } else if (isMinimized) {
+            this._stateBadge.set_text(__('Minimized'));
+            this._stateBadge.show();
+        } else {
+            this._stateBadge.hide();
+        }
     }
 
     _cloneTexture(metaWin) {
@@ -512,14 +624,21 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
     }
 
     _closeWindow() {
+        if (this._windowAddedId > 0) {
+            this._workspace?.disconnect(this._windowAddedId);
+            this._windowAddedId = 0;
+        }
+
         this._workspace = this._window.get_workspace();
 
         // This mechanism is copied from the workspace.js upstream code
         // It forces window activation if the windows don't get closed,
         // for instance because asking user confirmation, by monitoring the opening of
         // such additional confirmation window
-        this._windowAddedId = this._workspace.connect('window-added',
-            this._onWindowAdded.bind(this));
+        if (this._workspace) {
+            this._windowAddedId = this._workspace.connect('window-added',
+                this._onWindowAdded.bind(this));
+        }
 
         this.deleteAllWindows();
     }
@@ -527,12 +646,12 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
     deleteAllWindows() {
         // Delete all windows, starting from the bottom-most (most-modal) one
         // let windows = this._window.get_compositor_private().get_children();
-        const windows = this._clone.get_children();
-        for (let i = windows.length - 1; i >= 1; i--) {
-            const realWindow = windows[i].source;
-            const metaWindow = realWindow.meta_window;
-
-            metaWindow.delete(global.get_current_time());
+        if (this._clone) {
+            const windows = this._clone.get_children();
+            for (let i = windows.length - 1; i >= 1; i--) {
+                const realWindow = windows[i].source;
+                realWindow?.meta_window?.delete(global.get_current_time());
+            }
         }
 
         this._window.delete(global.get_current_time());
@@ -580,7 +699,30 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         return super.vfunc_enter_event(crossingEvent);
     }
 
+    vfunc_key_press_event(event) {
+        const symbol = event.get_key_symbol?.() ?? event.keyval;
+        if (symbol === Clutter.KEY_Delete || symbol === Clutter.KEY_KP_Delete) {
+            if (this._windowCanClose())
+                this._closeWindow();
+            return Clutter.EVENT_STOP;
+        }
+
+        const isHorizontal = this._position === St.Side.BOTTOM ||
+            this._position === St.Side.TOP;
+        if (isHorizontal && (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right)) {
+            const direction = symbol === Clutter.KEY_Left
+                ? St.DirectionType.TAB_BACKWARD : St.DirectionType.TAB_FORWARD;
+            this._getTopMenu()?.actor.navigate_focus(this, direction, true);
+            return Clutter.EVENT_STOP;
+        }
+
+        return super.vfunc_key_press_event(event);
+    }
+
     vfunc_leave_event(crossingEvent) {
+        const related = crossingEvent?.get_related?.();
+        if (!related || !this.contains(related))
+            this._middleButtonPressed = false;
         this._hideCloseButton();
         return super.vfunc_leave_event(crossingEvent);
     }
@@ -599,7 +741,7 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
             this.closeButton.remove_all_transitions();
             this.closeButton.ease({
                 opacity: 255,
-                duration: Workspace.WINDOW_OVERLAY_FADE_TIME,
+                duration: WINDOW_OVERLAY_FADE_TIME,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
         }
@@ -613,24 +755,34 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         this.closeButton.remove_all_transitions();
         this.closeButton.ease({
             opacity: 0,
-            duration: Workspace.WINDOW_OVERLAY_FADE_TIME,
+            duration: WINDOW_OVERLAY_FADE_TIME,
             mode: Clutter.AnimationMode.EASE_IN_QUAD,
+            onComplete: () => this.closeButton.hide(),
         });
     }
 
     show(animate) {
-        const fullWidth = this.get_width();
+        this.remove_all_transitions();
+
+        if (!animate) {
+            this.opacity = 255;
+            this.set_width(-1);
+            return;
+        }
+
+        let fullWidth = this.get_width();
+        if (fullWidth === 0)
+            [, fullWidth] = this.get_preferred_width(-1);
 
         this.opacity = 0;
         this.set_width(0);
 
-        const time = animate ? PREVIEW_ANIMATION_DURATION : 0;
-        this.remove_all_transitions();
         this.ease({
             opacity: 255,
             width: fullWidth,
-            duration: time,
+            duration: PREVIEW_ANIMATION_DURATION,
             mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD,
+            onComplete: () => this.set_width(-1),
         });
     }
 
@@ -650,7 +802,17 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         });
     }
 
-    activate() {
+    activate(event) {
+        const actionEvent = event ?? Clutter.get_current_event();
+        const actionEventType = actionEvent?.type?.();
+        if ((actionEventType === Clutter.EventType.BUTTON_PRESS ||
+             actionEventType === Clutter.EventType.BUTTON_RELEASE) &&
+            actionEvent.get_button() === Clutter.BUTTON_MIDDLE) {
+            if (this._windowCanClose())
+                this._closeWindow();
+            return;
+        }
+
         Main.activateWindow(this._window);
         this._getTopMenu().close();
     }
@@ -667,7 +829,7 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         }
 
         if (this._windowAddedId > 0) {
-            this._workspace.disconnect(this._windowAddedId);
+            this._workspace?.disconnect(this._windowAddedId);
             this._windowAddedId = 0;
         }
 
@@ -679,6 +841,21 @@ class WindowPreviewMenuItem extends PopupMenu.PopupBaseMenuItem {
         if (this._windowTitleId > 0) {
             this._window.disconnect(this._windowTitleId);
             this._windowTitleId = 0;
+        }
+
+        if (this._windowFocusedId > 0) {
+            this._window.disconnect(this._windowFocusedId);
+            this._windowFocusedId = 0;
+        }
+
+        if (this._windowMinimizedId > 0) {
+            this._window.disconnect(this._windowMinimizedId);
+            this._windowMinimizedId = 0;
+        }
+
+        if (this._windowWorkspaceId > 0) {
+            this._window.disconnect(this._windowWorkspaceId);
+            this._windowWorkspaceId = 0;
         }
     }
 });
