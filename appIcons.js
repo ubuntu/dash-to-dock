@@ -137,7 +137,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
         }
 
         this._signalsHandler.add(this.app, 'windows-changed', () => this._updateWindows());
-        this._signalsHandler.add(this.app, 'notify::state', () => this._updateRunningState());
+        this._signalsHandler.add(this.app, 'notify::state', () => this._updateState());
         this._signalsHandler.add(global.display, 'window-demands-attention', (_dpy, window) =>
             this._onWindowDemandsAttention(window));
         this._signalsHandler.add(global.display, 'window-marked-urgent', (_dpy, window) =>
@@ -189,7 +189,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
 
             if (this.urgent) {
                 if (Docking.DockManager.settings.danceUrgentApplications &&
-                    notificationsMonitor.enabled) {
+                    !notificationsMonitor.dndMode) {
                     icon.set_pivot_point(0.5, 0.5);
                     this.iconAnimator.addAnimation(icon, 'wiggle');
                 }
@@ -264,6 +264,11 @@ export const DockAbstractAppIcon = GObject.registerClass({
 
         this._doubleClickGesture?.cancel();
         delete this._doubleClickGesture;
+
+        if (this._optionalScrollCycleWindowsDeadTimeId) {
+            GLib.source_remove(this._optionalScrollCycleWindowsDeadTimeId);
+            this._optionalScrollCycleWindowsDeadTimeId = 0;
+        }
     }
 
     get iconContainer() {
@@ -291,18 +296,16 @@ export const DockAbstractAppIcon = GObject.registerClass({
         if (!this.running)
             return Clutter.EVENT_PROPAGATE;
 
-        if (this._optionalScrollCycleWindowsDeadTimeId) {
-            return Clutter.EVENT_PROPAGATE;
-        } else {
-            this._optionalScrollCycleWindowsDeadTimeId = GLib.timeout_add(
-                GLib.PRIORITY_DEFAULT, 250, () => {
-                    this._optionalScrollCycleWindowsDeadTimeId = 0;
-                });
-        }
+        if (scrollEvent.is_pointer_emulated?.())
+            return Clutter.EVENT_STOP;
+
+        if (this._optionalScrollCycleWindowsDeadTimeId)
+            return Clutter.EVENT_STOP;
 
         let direction = null;
+        const scrollDirection = scrollEvent.get_scroll_direction?.() ?? scrollEvent.direction;
 
-        switch (scrollEvent.direction) {
+        switch (scrollDirection) {
         case Clutter.ScrollDirection.UP:
             direction = Meta.MotionDirection.UP;
             break;
@@ -310,7 +313,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
             direction = Meta.MotionDirection.DOWN;
             break;
         case Clutter.ScrollDirection.SMOOTH: {
-            const [, dy] = Clutter.get_current_event().get_scroll_delta();
+            const [, dy] = scrollEvent.get_scroll_delta();
             if (dy < 0)
                 direction = Meta.MotionDirection.UP;
             else if (dy > 0)
@@ -318,6 +321,15 @@ export const DockAbstractAppIcon = GObject.registerClass({
         }
             break;
         }
+
+        if (!direction)
+            return Clutter.EVENT_PROPAGATE;
+
+        this._optionalScrollCycleWindowsDeadTimeId = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, 250, () => {
+                this._optionalScrollCycleWindowsDeadTimeId = 0;
+                return GLib.SOURCE_REMOVE;
+            });
 
         if (!Main.overview.visible) {
             const reversed = direction === Meta.MotionDirection.UP;
@@ -560,6 +572,12 @@ export const DockAbstractAppIcon = GObject.registerClass({
                 buttonAction = settings.clickAction;
         }
 
+        // On GNOME 49+, St.Button already activates on the second click before
+        // doubleClickGesture recognizes; only clickAction.MINIMIZE uses clickCount > 1.
+        if (this._doubleClickGesture && clickCount > 1 &&
+            buttonAction !== clickAction.MINIMIZE)
+            return;
+
         switch (buttonAction) {
         case clickAction.FOCUS_OR_APP_SPREAD:
             if (!Docking.DockManager.getDefault().appSpread.supported)
@@ -614,10 +632,8 @@ export const DockAbstractAppIcon = GObject.registerClass({
                 if (singleOrUrgentWindows && !modifiers && button === 1) {
                     const [w] = windows;
                     if (this.focused) {
-                        if (buttonAction !== clickAction.FOCUS_OR_APP_SPREAD) {
-                            // Window is raised, minimize it
-                            this._minimizeWindow(w);
-                        }
+                        // Window is raised, minimize it
+                        this._minimizeWindow(false);
                     } else {
                         // Window is minimized, raise it
                         Main.activateWindow(w);
@@ -698,7 +714,7 @@ export const DockAbstractAppIcon = GObject.registerClass({
                         const [w] = windows;
                         if (this.focused) {
                             // Window is raised, minimize it
-                            this._minimizeWindow(w);
+                            this._minimizeWindow(false);
                         } else {
                             // Window is minimized, raise it
                             Main.activateWindow(w);
@@ -759,6 +775,9 @@ export const DockAbstractAppIcon = GObject.registerClass({
     }
 
     _windowPreviews() {
+        if (!this._previewMenu?.isOpen && this.getInterestingWindows().length === 0)
+            return false;
+
         if (!this._previewMenu) {
             this._previewMenuManager = new PopupMenu.PopupMenuManager(this);
 
@@ -889,9 +908,12 @@ export const DockAbstractAppIcon = GObject.registerClass({
         // Param true make all app windows minimize
         const windows = this.getInterestingWindows();
         const currentWorkspace = global.workspace_manager.get_active_workspace();
+        if (!currentWorkspace)
+            return;
+
         for (let i = 0; i < windows.length; i++) {
             const w = windows[i];
-            if (w.get_workspace() === currentWorkspace && w.showing_on_its_workspace()) {
+            if (w.located_on_workspace(currentWorkspace) && w.showing_on_its_workspace()) {
                 w.minimize();
                 // Just minimize one window. By specification it should be the
                 // focused window on the current workspace.
@@ -915,13 +937,13 @@ export const DockAbstractAppIcon = GObject.registerClass({
 
         // then activate all other app windows in the current workspace
         const windows = this.getInterestingWindows();
-        const activeWorkspace = global.workspace_manager.get_active_workspace_index();
+        const currentWorkspace = global.workspace_manager.get_active_workspace();
 
-        if (windows.length <= 0)
+        if (!currentWorkspace || windows.length <= 0)
             return;
 
         for (let i = windows.length - 1; i >= 0; i--) {
-            if (windows[i].get_workspace()?.index() === activeWorkspace)
+            if (windows[i].located_on_workspace(currentWorkspace))
                 Main.activateWindow(windows[i]);
         }
     }
@@ -1478,8 +1500,10 @@ export const DockShowAppsIcon = GObject.registerClass({
         // Re-use appIcon methods
         const {prototype: appIconPrototype} = AppDisplay.AppIcon;
         this.toggleButton.y_expand = false;
-        this.toggleButton.connect('popup-menu', () =>
-            appIconPrototype._onKeyboardPopupMenu.call(this));
+        this.toggleButton.connect('popup-menu', () => {
+            if (this._hasPopupMenu())
+                appIconPrototype._onKeyboardPopupMenu.call(this);
+        });
         this.toggleButton.connect('clicked', () =>
             this._removeMenuTimeout());
 
@@ -1548,7 +1572,7 @@ export const DockShowAppsIcon = GObject.registerClass({
     }
 
     _setPopupTimeout(...args) {
-        AppDisplay.AppIcon.prototype._setPopupTimeout.call(this, ...args);
+        AppDisplay.AppIcon.prototype._setPopupTimeout?.call(this, ...args);
     }
 
     _removeMenuTimeout(...args) {

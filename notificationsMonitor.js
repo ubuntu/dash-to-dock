@@ -32,9 +32,9 @@ export class NotificationsMonitor {
             const isEnabled = getIsEnabled();
             if (isEnabled !== this._isEnabled) {
                 this._isEnabled = isEnabled;
-                this.emit('state-changed');
-
                 this._updateState();
+
+                this.emit('state-changed');
             }
         };
 
@@ -75,7 +75,7 @@ export class NotificationsMonitor {
     }
 
     getAppNotificationsCount(appId) {
-        return this._appNotifications[appId] ?? 0;
+        return this._appNotifications?.[appId] ?? 0;
     }
 
     _updateState() {
@@ -102,16 +102,18 @@ export class NotificationsMonitor {
 
                 source.notifications.forEach(notification => {
                     const app = notification.source?.app ?? notification.source?._app;
-                    const appId = app?.id ?? app?._appId;
+                    const appId = app?.id ?? app?._appId ??
+                        (notification.source?._appId
+                            ? `${notification.source._appId}.desktop` : null);
 
                     if (appId) {
                         if (notification.resident) {
-                            if (notification.acknowledged)
-                                return;
-
                             this._signalsHandler.addWithLabel(Labels.NOTIFICATIONS,
                                 notification, 'notify::acknowledged',
                                 () => this._checkNotifications());
+
+                            if (notification.acknowledged)
+                                return;
                         }
 
                         this._signalsHandler.addWithLabel(Labels.NOTIFICATIONS,
