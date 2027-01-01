@@ -125,7 +125,6 @@ export class AppIconsDecorator {
             });
 
         const appIconsTypes = [
-            AppDisplay.AppSearchProvider,
             AppDisplay.AppIcon,
         ];
         appIconsTypes.forEach(type =>
@@ -150,7 +149,7 @@ export class AppIconsDecorator {
         this._methodInjections.add(AppMenu.AppMenu.prototype,
             'open', function (originalFunction, ...args) {
                 /* eslint-disable no-invalid-this */
-                if (!this.sourceActor.updating) {
+                if (!this.sourceActor?.updating) {
                     originalFunction.call(this, ...args);
                     return;
                 }

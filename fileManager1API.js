@@ -161,17 +161,18 @@ export class FileManager1Client {
         const locationsByWindowsPath = this._proxy.OpenWindowsWithLocations;
 
         const windowsByLocation = new Map();
+        const trackedWindows = new Set();
         this._signalsHandler.removeWithLabel(Labels.WINDOWS);
 
-        Object.entries(locationsByWindowsPath).forEach(([windowPath, locations]) => {
-            locations.forEach(location => {
-                const win = this._windowsByPath.get(windowPath);
-                const windowGroup = win ? [win] : [];
+        Object.entries(locationsByWindowsPath ?? {}).forEach(([windowPath, locations]) => {
+            const win = this._windowsByPath.get(windowPath);
+            const windowGroup = win ? [win] : [];
 
-                win?.foreach_transient(w => windowGroup.push(w) || true);
+            win?.foreach_transient(w => windowGroup.push(w) || true);
 
+            locations.forEach(rawLocation => {
+                const location = rawLocation.endsWith('/') ? rawLocation : `${rawLocation}/`;
                 windowGroup.forEach(window => {
-                    location += location.endsWith('/') ? '' : '/';
                     // Use a set to deduplicate when a window has a
                     // location open in multiple tabs.
                     const windows = windowsByLocation.get(location) || new Set();
@@ -180,14 +181,22 @@ export class FileManager1Client {
                     if (windows.size === 1)
                         windowsByLocation.set(location, windows);
 
-                    this._signalsHandler.addWithLabel(Labels.WINDOWS, window,
-                        'unmanaged', () => {
-                            const wins = this._windowsByLocation.get(location);
-                            wins.delete(window);
-                            if (!wins.size)
-                                this._windowsByLocation.delete(location);
-                            this.emit('windows-changed');
-                        });
+                    if (!trackedWindows.has(window)) {
+                        trackedWindows.add(window);
+                        this._signalsHandler.addWithLabel(Labels.WINDOWS, window,
+                            'unmanaged', () => {
+                                let changed = false;
+                                for (const [loc, wins] of this._windowsByLocation) {
+                                    if (wins.delete(window)) {
+                                        changed = true;
+                                        if (!wins.size)
+                                            this._windowsByLocation.delete(loc);
+                                    }
+                                }
+                                if (changed)
+                                    this.emit('windows-changed');
+                            });
+                    }
                 });
             });
         });

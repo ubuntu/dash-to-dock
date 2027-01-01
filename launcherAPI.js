@@ -41,8 +41,24 @@ export class LauncherEntryRemoteModel {
         if (this._dbus_name_owner_changed_signal_id)
             Gio.DBus.session.signal_unsubscribe(this._dbus_name_owner_changed_signal_id);
 
+        for (const remoteMap of this._remoteMaps.values()) {
+            for (const remote of remoteMap.values())
+                this._disconnectQuicklistClient(remote);
+        }
+        this._remoteMaps.clear();
 
         this._releaseUnityDBus();
+    }
+
+    _disconnectQuicklistClient(remote) {
+        const menuClient = remote._quicklistMenuClient;
+        if (menuClient) {
+            if (menuClient._rootChangedHandlerId) {
+                menuClient.disconnect(menuClient._rootChangedHandlerId);
+                menuClient._rootChangedHandlerId = 0;
+            }
+            remote._quicklistMenuClient = null;
+        }
     }
 
     _lookupStackById(appId) {
@@ -88,8 +104,9 @@ export class LauncherEntryRemoteModel {
             this._remoteMaps.set(after, remoteMap);
         } else {
             for (const [appId, remote] of remoteMap) {
+                this._disconnectQuicklistClient(remote);
                 const sourceStack = this._entrySourceStacks.get(appId);
-                const changed = sourceStack.remove(remote);
+                const changed = sourceStack?.remove(remote);
                 if (changed)
                     sourceStack.target._emitChangedEvents(changed);
             }
@@ -114,27 +131,33 @@ export class LauncherEntryRemoteModel {
         if (!remote)
             remoteMap.set(appId, remote = Object.assign({}, launcherEntryDefaults));
 
-        for (const name in properties) {
-            if (name === 'quicklist' && DBusMenu) {
+        const sourceStack = this._lookupStackById(appId);
+
+        for (const name of Object.keys(properties)) {
+            if (name === 'quicklist') {
+                if (!DBusMenu)
+                    continue;
+
                 const quicklistPath = properties[name].unpack();
-                if (quicklistPath &&
-                    (!remote._quicklistMenuClient ||
-                     remote._quicklistMenuClient.dbus_object !== quicklistPath)) {
+                if (!quicklistPath) {
+                    this._disconnectQuicklistClient(remote);
                     remote.quicklist = null;
-                    let menuClient = remote._quicklistMenuClient;
-                    if (menuClient) {
-                        menuClient.disconnect(menuClient._rootChangedHandlerId);
-                        menuClient.dbus_object = quicklistPath;
-                    } else {
-                        // This property should not be enumerable
-                        Object.defineProperty(remote, '_quicklistMenuClient', {
-                            writable: true,
-                            value: menuClient = new DBusMenu.Client({
-                                dbus_name: senderName,
-                                dbus_object: quicklistPath,
-                            }),
-                        });
-                    }
+                } else if (!remote._quicklistMenuClient ||
+                           remote._quicklistMenuClient.dbus_object !== quicklistPath) {
+                    this._disconnectQuicklistClient(remote);
+                    remote.quicklist = null;
+
+                    const menuClient = new DBusMenu.Client({
+                        dbus_name: senderName,
+                        dbus_object: quicklistPath,
+                    });
+                    // This property should not be enumerable
+                    Object.defineProperty(remote, '_quicklistMenuClient', {
+                        configurable: true,
+                        writable: true,
+                        value: menuClient,
+                    });
+
                     const handler = () => {
                         const root = menuClient.get_root();
                         if (remote.quicklist !== root) {
@@ -148,12 +171,11 @@ export class LauncherEntryRemoteModel {
                     menuClient._rootChangedHandlerId =
                         menuClient.connect(DBusMenu.CLIENT_SIGNAL_ROOT_CHANGED, handler);
                 }
-            } else {
+            } else if (Object.hasOwn(launcherEntryDefaults, name)) {
                 remote[name] = properties[name].unpack();
             }
         }
 
-        const sourceStack = this._lookupStackById(appId);
         sourceStack.target._emitChangedEvents(sourceStack.update(remote));
     }
 }
@@ -278,8 +300,9 @@ const PropertySourceStack = class DashToDockPropertySourceStack {
 
     _assignFrom(source) {
         const changedProperties = [];
-        for (const name in source) {
-            if (this.target[name] !== source[name]) {
+        for (const name of Object.keys(source)) {
+            if (Object.hasOwn(launcherEntryDefaults, name) &&
+                this.target[name] !== source[name]) {
                 this.target[name] = source[name];
                 changedProperties.push(name);
             }
